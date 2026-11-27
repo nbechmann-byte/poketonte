@@ -1,0 +1,82 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>PokéTonte — Édition Web GBC</title>
+  <link rel="stylesheet" href="style.css?v=5" />
+</head>
+<body>
+  <div id="app" class="app-shell">
+    <!-- Top HUD -->
+    <header class="gbc-box hud-top">
+      <div class="hud-row hud-header">
+        <div id="hudTitle" class="hud-title">PokéTonte — Édition GBC</div>
+        <div class="hud-actions">
+          <button id="btnTouchToggle" class="gbc-btn btn-sub" title="Afficher/masquer le pad tactile">PAD</button>
+          <button id="btnMusic" class="gbc-btn btn-green" title="Musique on/off [N]">MUS</button>
+          <button id="btnMute" class="gbc-btn btn-green" title="Son / Muet [M]">SON</button>
+          <button id="btnPause" class="gbc-btn btn-blue" title="Pause [P / Échap]">PAUSE</button>
+        </div>
+      </div>
+      <div class="hud-row hud-stats">
+        <span id="statTime" class="stat-pill">T: 00.0s</span>
+        <span id="statGrass" class="stat-pill">HERBE: 0</span>
+        <span id="statFlowers" class="stat-pill">FLEURS: 0</span>
+        <span id="statLeaves" class="stat-pill">FEUILLES: 0</span>
+        <span id="statBrambles" class="stat-pill hidden">RONCES: 0</span>
+        <span id="statTrim" class="stat-pill hidden">TAILLES: 0</span>
+        <span id="statTrees" class="stat-pill hidden">ARBRES: 0</span>
+        <span id="statEnergy" class="stat-pill">ESSENCE: 0/0</span>
+      </div>
+      <div class="hud-row hud-bags">
+        <div class="bag-group">
+          <span id="statMowerBag" class="bag-label">BAC: 0/0</span>
+          <div class="bar-track"><div id="barMowerBag" class="bar-fill"></div></div>
+        </div>
+        <span id="statLeafBag" class="bag-label">SAC: 0/0</span>
+        <span id="statWoodBag" class="bag-label">BOIS: 0/0 (Stock:0)</span>
+        <span id="statCombo" class="combo-badge hidden">SÉRIE x3 !</span>
+      </div>
+    </header>
+
+    <!-- Game Stage -->
+    <main class="stage-wrap">
+      <div id="stageFrame" class="stage-frame">
+        <canvas id="gameCanvas" width="576" height="352"></canvas>
+      </div>
+    </main>
+
+    <!-- Bottom Tool Bar & Hints -->
+    <footer class="gbc-box hud-bot">
+      <div id="toolBar" class="tool-bar"></div>
+      <div id="toolHint" class="tool-hint">TONDEUSE : coupe herbe (-1 ess., +1 bac)</div>
+      <div class="controls-hint">
+        [1-5 / Molette / Espace] Outil &nbsp;•&nbsp; [Flèches / ZQSD] Bouger &nbsp;•&nbsp; [R] Reset &nbsp;•&nbsp; [N] Musique &nbsp;•&nbsp; [M] Son &nbsp;•&nbsp; [P / Échap] Pause
+      </div>
+    </footer>
+
+    <!-- Touch D-Pad (auto-visible on touch screens, toggleable via PAD button) -->
+    <section id="touchControls" class="touch-controls hidden" aria-label="Contrôles tactiles">
+      <div class="dpad">
+        <button class="dpad-btn dpad-up" data-dir="UP" aria-label="Haut">▲</button>
+        <button class="dpad-btn dpad-left" data-dir="LEFT" aria-label="Gauche">◀</button>
+        <div class="dpad-center"></div>
+        <button class="dpad-btn dpad-right" data-dir="RIGHT" aria-label="Droite">▶</button>
+        <button class="dpad-btn dpad-down" data-dir="DOWN" aria-label="Bas">▼</button>
+      </div>
+      <div class="touch-side-actions">
+        <button id="touchBtnReset" class="gbc-btn btn-orange">RESET</button>
+        <button id="touchBtnNextTool" class="gbc-btn btn-blue">OUTIL ↻</button>
+      </div>
+    </section>
+  </div>
+
+  <!-- Modal Layer (Profile Selector, Avatar Editor, Atlas, Shop, Pause, Briefing, Win/Lose) -->
+  <div id="modalOverlay" class="modal-overlay hidden">
+    <div id="modalCard" class="gbc-box modal-card"></div>
+  </div>
+
+  <script type="module" src="js/main.js?v=5"></script>
+</body>
+</html>
