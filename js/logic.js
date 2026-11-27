@@ -3,7 +3,7 @@ import {
   MULTI_TILE_MAP,
   NON_WALKABLE_CELLS,
   SHOP_UPGRADE_MAP,
-} from "./config.js";
+} from "./config.js?v=7";
 
 export const COMBO_WINDOW_SEC = 1.35;
 export const STAR_SPEED_RATIO = 0.30;
@@ -13,6 +13,97 @@ export function isCellBlocking(cell) {
   if (NON_WALKABLE_CELLS.has(cell)) return true;
   if (MULTI_TILE_MAP[cell]) return Boolean(MULTI_TILE_MAP[cell][4]);
   return false;
+}
+
+export function isCellSafeForAuto(cell, tool) {
+  if (isCellBlocking(cell)) return false;
+  if (tool === "mower" && (cell === "F" || cell === "R")) return false;
+  return true;
+}
+
+/**
+ * Computes the shortest safe path from state.player_tile to [targetX, targetY].
+ * Avoids blocking tiles and (when using mower) flowers (F) & brambles (R).
+ * If tapping a dead tree (T) with chainsaw, navigates adjacent to it and returns faceTarget.
+ */
+export function findSafePath(state, targetX, targetY, tool) {
+  const grid = state.grid;
+  const rows = grid.length;
+  const cols = grid[0].length;
+  if (targetX < 0 || targetX >= cols || targetY < 0 || targetY >= rows) return null;
+
+  const [sx, sy] = state.player_tile;
+  if (sx === targetX && sy === targetY) return { path: [], faceTarget: null };
+
+  const targetCell = grid[targetY][targetX];
+  let goals = new Set();
+  let faceTarget = null;
+
+  if (targetCell === "T" && tool === "chainsaw") {
+    faceTarget = [targetX, targetY];
+    for (const [dx, dy] of [[0, -1], [0, 1], [-1, 0], [1, 0]]) {
+      const ax = targetX + dx;
+      const ay = targetY + dy;
+      if (ax >= 0 && ax < cols && ay >= 0 && ay < rows && isCellSafeForAuto(grid[ay][ax], tool)) {
+        if (ax === sx && ay === sy) return { path: [], faceTarget };
+        goals.add(`${ax},${ay}`);
+      }
+    }
+  } else if (isCellSafeForAuto(targetCell, tool)) {
+    goals.add(`${targetX},${targetY}`);
+  } else {
+    // Allow approaching an adjacent safe cell when tapping a decor/border edge
+    for (const [dx, dy] of [[0, -1], [0, 1], [-1, 0], [1, 0]]) {
+      const ax = targetX + dx;
+      const ay = targetY + dy;
+      if (ax >= 0 && ax < cols && ay >= 0 && ay < rows && isCellSafeForAuto(grid[ay][ax], tool)) {
+        if (ax === sx && ay === sy) return { path: [], faceTarget: null };
+        goals.add(`${ax},${ay}`);
+      }
+    }
+  }
+
+  if (goals.size === 0) return null;
+
+  const queue = [[sx, sy]];
+  const parent = new Map();
+  const startKey = `${sx},${sy}`;
+  parent.set(startKey, null);
+  let head = 0;
+  let reachedKey = null;
+
+  const dirs = [[0, -1], [0, 1], [-1, 0], [1, 0]];
+  while (head < queue.length) {
+    const [cx, cy] = queue[head++];
+    const cKey = `${cx},${cy}`;
+    if (goals.has(cKey)) {
+      reachedKey = cKey;
+      break;
+    }
+    for (const [dx, dy] of dirs) {
+      const nx = cx + dx;
+      const ny = cy + dy;
+      if (nx < 0 || nx >= cols || ny < 0 || ny >= rows) continue;
+      const nKey = `${nx},${ny}`;
+      if (parent.has(nKey)) continue;
+      if (!isCellSafeForAuto(grid[ny][nx], tool)) continue;
+      parent.set(nKey, [cx, cy]);
+      queue.push([nx, ny]);
+    }
+  }
+
+  if (!reachedKey) return null;
+
+  const path = [];
+  let curKey = reachedKey;
+  while (curKey && curKey !== startKey) {
+    const [xStr, yStr] = curKey.split(",");
+    path.push([Number(xStr), Number(yStr)]);
+    const prev = parent.get(curKey);
+    curKey = prev ? `${prev[0]},${prev[1]}` : null;
+  }
+  path.reverse();
+  return { path, faceTarget };
 }
 
 export function tokenizeGridRow(row) {

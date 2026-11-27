@@ -9,11 +9,11 @@ import {
   SHOP_UPGRADES,
   TILE_SIZE,
   TOOL_META,
-} from "./config.js?v=6";
-import { extractMultiPropsFromGrid, normalizeGrid } from "./logic.js?v=6";
-import { drawAvatar, drawToolInHand } from "./render_avatar.js?v=6";
-import { drawMultiProp } from "./render_props.js?v=6";
-import { drawLawnBaseTile, drawTileByCode, getBorderNeighbors } from "./render_tiles.js?v=6";
+} from "./config.js?v=7";
+import { extractMultiPropsFromGrid, normalizeGrid } from "./logic.js?v=7";
+import { drawAvatar, drawToolInHand } from "./render_avatar.js?v=7";
+import { drawMultiProp } from "./render_props.js?v=7";
+import { drawLawnBaseTile, drawTileByCode, getBorderNeighbors } from "./render_tiles.js?v=7";
 import {
   buyProfileUpgrade,
   defaultAvatar,
@@ -22,7 +22,7 @@ import {
   sanitizeProfileName,
   saveProfilesStore,
   totalProfileStars,
-} from "./storage.js?v=6";
+} from "./storage.js?v=7";
 
 function starsHtml(count, big = false) {
   let out = "";
@@ -442,25 +442,56 @@ export class ModalUI {
     render();
   }
 
-  showPause(actions) {
-    this._show(true);
-    this.card.innerHTML = `
-      <div class="modal-header">
-        <h2 class="modal-title">PAUSE</h2>
-      </div>
-      <div class="pause-list">
-        <button id="pResume" class="gbc-btn btn-green">REPRENDRE  [P / ÉCHAP]</button>
-        <button id="pRestart" class="gbc-btn btn-light">RECOMMENCER LE NIVEAU  [R]</button>
-        <button id="pShop" class="gbc-btn btn-orange">BOUTIQUE D'OUTILS  [B]</button>
-        <button id="pAtlas" class="gbc-btn btn-blue">ATLAS & CHOISIR UN NIVEAU</button>
-        <button id="pProfile" class="gbc-btn btn-sub">CHANGER DE PROFIL</button>
-      </div>
-    `;
-    this.card.querySelector("#pResume").onclick = () => actions.resume();
-    this.card.querySelector("#pRestart").onclick = () => actions.restart();
-    this.card.querySelector("#pShop").onclick = () => actions.shop();
-    this.card.querySelector("#pAtlas").onclick = () => actions.atlas();
-    this.card.querySelector("#pProfile").onclick = () => actions.profile();
+  showPause(actions, touchConfig = null) {
+    const render = () => {
+      this._show(true);
+      const modeHtml = touchConfig
+        ? `
+        <div class="mode-picker-box">
+          <div style="font-size:12px;font-weight:700;">CONTRÔLE TACTILE (ANDROID / MOBILE)</div>
+          <div class="mode-picker-grid">
+            ${touchConfig.modes
+              .map(
+                (m) =>
+                  `<button class="gbc-btn ${m.id === touchConfig.current ? "btn-green" : "btn-light"}" data-tmode="${m.id}" type="button">${m.label}</button>`
+              )
+              .join("")}
+          </div>
+          <div class="mode-picker-desc">${touchConfig.modes.find((m) => m.id === touchConfig.current)?.desc || ""}</div>
+        </div>`
+        : "";
+
+      this.card.innerHTML = `
+        <div class="modal-header">
+          <h2 class="modal-title">PAUSE</h2>
+        </div>
+        <div class="pause-list">
+          <button id="pResume" class="gbc-btn btn-green">REPRENDRE  [P / ÉCHAP]</button>
+          <button id="pRestart" class="gbc-btn btn-light">RECOMMENCER LE NIVEAU  [R]</button>
+          <button id="pShop" class="gbc-btn btn-orange">BOUTIQUE D'OUTILS  [B]</button>
+          <button id="pAtlas" class="gbc-btn btn-blue">ATLAS & CHOISIR UN NIVEAU</button>
+          <button id="pProfile" class="gbc-btn btn-sub">CHANGER DE PROFIL</button>
+        </div>
+        ${modeHtml}
+      `;
+      this.card.querySelector("#pResume").onclick = () => actions.resume();
+      this.card.querySelector("#pRestart").onclick = () => actions.restart();
+      this.card.querySelector("#pShop").onclick = () => actions.shop();
+      this.card.querySelector("#pAtlas").onclick = () => actions.atlas();
+      this.card.querySelector("#pProfile").onclick = () => actions.profile();
+
+      if (touchConfig) {
+        this.card.querySelectorAll("[data-tmode]").forEach((btn) => {
+          btn.onclick = () => {
+            touchConfig.current = btn.dataset.tmode;
+            touchConfig.onSelect(btn.dataset.tmode);
+            this.sfx.play("tool_switch");
+            render();
+          };
+        });
+      }
+    };
+    render();
   }
 
   showBriefing(tip, onNext) {

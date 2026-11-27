@@ -1,4 +1,4 @@
-import { DIRS, MULTI_TILE_MAP, PALETTE, TILE_SIZE } from "./config.js?v=6";
+import { DIRS, MULTI_TILE_MAP, PALETTE, TILE_SIZE } from "./config.js?v=7";
 
 export function makeRng(seed) {
   let s = (seed >>> 0) || 1;

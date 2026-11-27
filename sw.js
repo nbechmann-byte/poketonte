@@ -1,23 +1,23 @@
-const CACHE_NAME = "poketonte-pwa-v6";
+const CACHE_NAME = "poketonte-pwa-v7";
 
 const PRECACHE_ASSETS = [
   "./",
   "./index.html",
-  "./style.css?v=6",
+  "./style.css?v=7",
   "./manifest.json",
   "./icons/icon-192.png",
   "./icons/icon-512.png",
-  "./js/main.js?v=6",
-  "./js/config.js?v=6",
-  "./js/levels_data.js?v=6",
-  "./js/logic.js?v=6",
-  "./js/music.js?v=6",
-  "./js/render_avatar.js?v=6",
-  "./js/render_props.js?v=6",
-  "./js/render_tiles.js?v=6",
-  "./js/sound.js?v=6",
-  "./js/storage.js?v=6",
-  "./js/ui.js?v=6",
+  "./js/main.js?v=7",
+  "./js/config.js?v=7",
+  "./js/levels_data.js?v=7",
+  "./js/logic.js?v=7",
+  "./js/music.js?v=7",
+  "./js/render_avatar.js?v=7",
+  "./js/render_props.js?v=7",
+  "./js/render_tiles.js?v=7",
+  "./js/sound.js?v=7",
+  "./js/storage.js?v=7",
+  "./js/ui.js?v=7",
 ];
 
 self.addEventListener("install", (event) => {

@@ -4,19 +4,22 @@ import {
   TILE_SIZE,
   TOOL_META,
   TOOLS,
-} from "./config.js?v=6";
-import { LEVELS_DATA } from "./levels_data.js?v=6";
+} from "./config.js?v=7";
+import { LEVELS_DATA } from "./levels_data.js?v=7";
 import {
   evaluateLevelStars,
+  findSafePath,
   getToolSpeed,
+  isCellBlocking,
+  isCellSafeForAuto,
   isLevelWon,
   parseLevel,
   resolveStep,
   tryCutFacingDeadTree as logicCutFacingTree,
   updateComboTimer,
-} from "./logic.js?v=6";
-import { drawAvatar, drawToolInHand } from "./render_avatar.js?v=6";
-import { drawMultiProp } from "./render_props.js?v=6";
+} from "./logic.js?v=7";
+import { drawAvatar, drawToolInHand } from "./render_avatar.js?v=7";
+import { drawMultiProp } from "./render_props.js?v=7";
 import {
   AmbientCritter,
   FloatingText,
@@ -29,16 +32,16 @@ import {
   getLevelSeason,
   spawnCutAnimation,
   spawnMowerSmoke,
-} from "./render_tiles.js?v=6";
-import { MusicPlayer, pickTrackForLevel } from "./music.js?v=6";
-import { SoundManager } from "./sound.js?v=6";
+} from "./render_tiles.js?v=7";
+import { MusicPlayer, pickTrackForLevel } from "./music.js?v=7";
+import { SoundManager } from "./sound.js?v=7";
 import {
   computeLevelScoreGain,
   loadProfilesStore,
   recordLevelStars,
   saveProfilesStore,
-} from "./storage.js?v=6";
-import { ModalUI } from "./ui.js?v=6";
+} from "./storage.js?v=7";
+import { ModalUI } from "./ui.js?v=7";
 
 const canvas = document.getElementById("gameCanvas");
 const ctx = canvas.getContext("2d");
@@ -65,7 +68,11 @@ const btnMute = document.getElementById("btnMute");
 const btnPause = document.getElementById("btnPause");
 const btnTouchToggle = document.getElementById("btnTouchToggle");
 const touchControls = document.getElementById("touchControls");
-const dpadEl = document.getElementById("dpad");
+const joyZone = document.getElementById("joyZone");
+const joyBase = document.getElementById("joyBase");
+const joyKnob = document.getElementById("joyKnob");
+const touchBtnMode = document.getElementById("touchBtnMode");
+const touchModeTip = document.getElementById("touchModeTip");
 
 const sfx = new SoundManager();
 const music = new MusicPlayer(sfx);
@@ -115,6 +122,57 @@ let lastTs = performance.now();
 const pressedKeys = new Set();
 let queuedDir = null;
 let touchDir = null;
+let autoPath = [];
+let autoFaceTarget = null;
+let swipeAutoDir = null;
+
+const TOUCH_MODE_STORAGE_KEY = "poketonte_touch_mode_v1";
+const TOUCH_MODES = [
+  {
+    id: "joy_tap",
+    short: "JOY+TAP",
+    label: "1. Joy + Tap",
+    tip: "Joystick fixe + touche/glisse sur le jardin",
+    desc: "Joystick rond en bas + touche une case du jardin pour y aller automatiquement (évite fleurs & ronces à la tondeuse).",
+  },
+  {
+    id: "follow",
+    short: "DOIGT",
+    label: "2. Suivi Doigt",
+    tip: "Touche ou glisse directement sur le jardin",
+    desc: "Plus de pad : le jardin prend l'écran. Touche ou glisse ton doigt sur l'herbe et le personnage te suit intelligemment.",
+  },
+  {
+    id: "joystick",
+    short: "JOYSTICK",
+    label: "3. Gros Joystick",
+    tip: "Pose ton pouce n'importe où dans la zone",
+    desc: "Large joystick flottant en bas : la base se centre exactement sous ton pouce à chaque appui.",
+  },
+  {
+    id: "swipe",
+    short: "SWIPE",
+    label: "4. Swipe Continu",
+    tip: "Glisse pour avancer • Tape sur le jardin = STOP",
+    desc: "Style Pac-Man : un petit glissement lance la marche continue dans cette direction (stop auto avant murs, fleurs et ronces).",
+  },
+];
+
+let touchMode = (() => {
+  try {
+    const saved = localStorage.getItem(TOUCH_MODE_STORAGE_KEY);
+    if (TOUCH_MODES.some((m) => m.id === saved)) return saved;
+  } catch {
+    // Ignore storage restriction
+  }
+  return "joy_tap";
+})();
+
+function clearAutoNav() {
+  autoPath = [];
+  autoFaceTarget = null;
+  swipeAutoDir = null;
+}
 
 // Build clickable bottom tool bar with live mini canvases
 const toolSlotEls = new Map();
@@ -218,6 +276,7 @@ function selectTool(newTool) {
   if (!TOOLS.includes(newTool)) return;
   if (newTool !== tool) sfx.play("tool_switch");
   tool = newTool;
+  clearAutoNav();
   tryCutFacingDeadTree();
   updateHud();
 }
@@ -278,6 +337,9 @@ function loadLevel(idx) {
   ambience = new SeasonAmbience(season, canvas.width, canvas.height);
   lastStarReport = null;
   lastGain = 0;
+  clearAutoNav();
+  touchDir = null;
+  queuedDir = null;
 
   persistProgress(levelIdx);
   music.setSuspended(false);
@@ -311,33 +373,40 @@ function openPauseMenu() {
   const prevStatus = status;
   status = "PAUSED";
   music.setDucked(true);
-  modal.showPause({
-    resume: () => {
-      modal.hide();
-      music.setDucked(false);
-      status = prevStatus === "BRIEFING" ? "PLAYING" : prevStatus;
+  modal.showPause(
+    {
+      resume: () => {
+        modal.hide();
+        music.setDucked(false);
+        status = prevStatus === "BRIEFING" ? "PLAYING" : prevStatus;
+      },
+      restart: () => loadLevel(levelIdx),
+      shop: () => {
+        const before = { ...activeProfile.upgrades };
+        modal.showShop(activeProfile, profiles, () => {
+          applyUpgradeDeltasLive(before);
+          openPauseMenu();
+        });
+      },
+      atlas: () => {
+        modal.showAtlas(levels, activeProfile, levelIdx, (chosen) => {
+          if (chosen !== null && chosen !== levelIdx) {
+            loadLevel(chosen);
+          } else {
+            modal.hide();
+            music.setDucked(false);
+            status = prevStatus;
+          }
+        });
+      },
+      profile: () => openProfileSelector(),
     },
-    restart: () => loadLevel(levelIdx),
-    shop: () => {
-      const before = { ...activeProfile.upgrades };
-      modal.showShop(activeProfile, profiles, () => {
-        applyUpgradeDeltasLive(before);
-        openPauseMenu();
-      });
-    },
-    atlas: () => {
-      modal.showAtlas(levels, activeProfile, levelIdx, (chosen) => {
-        if (chosen !== null && chosen !== levelIdx) {
-          loadLevel(chosen);
-        } else {
-          modal.hide();
-          music.setDucked(false);
-          status = prevStatus;
-        }
-      });
-    },
-    profile: () => openProfileSelector(),
-  });
+    {
+      modes: TOUCH_MODES,
+      current: touchMode,
+      onSelect: (modeId) => setTouchMode(modeId, true),
+    }
+  );
 }
 
 function openProfileSelector() {
@@ -530,7 +599,10 @@ window.addEventListener("keydown", (e) => {
   pressedKeys.add(e.code);
   pressedKeys.add(e.key.toLowerCase());
   const keyDir = keyToDir(e.code, e.key.toLowerCase());
-  if (keyDir && status === "PLAYING") queuedDir = keyDir;
+  if (keyDir && status === "PLAYING") {
+    clearAutoNav();
+    queuedDir = keyDir;
+  }
 
   music.unlockAndStart();
 
@@ -629,9 +701,12 @@ btnMute.onclick = () => {
   updateHud();
 };
 btnPause.onclick = () => openPauseMenu();
-btnTouchToggle.onclick = () => touchControls.classList.toggle("hidden");
+btnTouchToggle.onclick = () => {
+  touchControls.classList.toggle("hidden");
+  applyTouchModeUI();
+};
 
-// Auto-show touch D-pad on touch-capable screens
+// Auto-show touch controls on touch-capable screens
 const isTouchDevice =
   "ontouchstart" in window ||
   navigator.maxTouchPoints > 0 ||
@@ -648,10 +723,9 @@ function hapticTick() {
   }
 }
 
-// --- Sliding GBC D-Pad (single pointer capture across the whole cross) ---
-const dpadButtons = new Map();
-document.querySelectorAll(".dpad-btn").forEach((btn) => {
-  dpadButtons.set(btn.dataset.dir, btn);
+const joyArrows = new Map();
+document.querySelectorAll(".joy-arrow").forEach((el) => {
+  joyArrows.set(el.dataset.dir, el);
 });
 
 function setTouchDirection(dir) {
@@ -661,52 +735,171 @@ function setTouchDirection(dir) {
       hapticTick();
     }
     touchDir = dir;
-    for (const [d, btn] of dpadButtons.entries()) {
-      btn.classList.toggle("pressed", d === dir);
+    for (const [d, el] of joyArrows.entries()) {
+      el.classList.toggle("active", d === dir);
     }
   }
 }
 
-function dirFromDpadPoint(clientX, clientY) {
-  const r = dpadEl.getBoundingClientRect();
-  const cx = r.left + r.width * 0.5;
-  const cy = r.top + r.height * 0.5;
-  const dx = clientX - cx;
-  const dy = clientY - cy;
-  const dist = Math.hypot(dx, dy);
-  if (dist < 10) return null;
-  if (Math.abs(dx) >= Math.abs(dy)) return dx > 0 ? "RIGHT" : "LEFT";
-  return dy > 0 ? "DOWN" : "UP";
+function resetJoystickVisual() {
+  joyZone.classList.remove("active");
+  joyBase.style.left = "50%";
+  joyBase.style.top = "50%";
+  joyKnob.style.transform = "translate(-50%, -50%)";
 }
 
-let activeDpadPointer = null;
-dpadEl.addEventListener("pointerdown", (e) => {
+function applyTouchModeUI() {
+  const spec = TOUCH_MODES.find((m) => m.id === touchMode) || TOUCH_MODES[0];
+  const compact = touchMode === "follow" || touchMode === "swipe";
+  const wide = touchMode === "joystick";
+  touchControls.classList.toggle("compact-mode", compact);
+  touchControls.classList.toggle("wide-joy", wide);
+  const padVisible = !touchControls.classList.contains("hidden");
+  document.body.classList.toggle("canvas-expanded", padVisible && compact);
+  if (touchBtnMode) touchBtnMode.textContent = `MODE: ${spec.short}`;
+  if (touchModeTip) {
+    if (touchMode === "swipe" && swipeAutoDir) {
+      const arrowMap = { UP: "▲ HAUT", DOWN: "▼ BAS", LEFT: "◀ GAUCHE", RIGHT: "▶ DROITE" };
+      touchModeTip.textContent = `EN MARCHE : ${arrowMap[swipeAutoDir]} (tape = STOP)`;
+    } else {
+      touchModeTip.textContent = spec.tip;
+    }
+  }
+  resetJoystickVisual();
+}
+
+function setTouchMode(modeId, ensureVisible = false) {
+  if (!TOUCH_MODES.some((m) => m.id === modeId)) return;
+  touchMode = modeId;
+  clearAutoNav();
+  setTouchDirection(null);
+  try {
+    localStorage.setItem(TOUCH_MODE_STORAGE_KEY, modeId);
+  } catch {
+    // Ignore
+  }
+  if (ensureVisible) touchControls.classList.remove("hidden");
+  applyTouchModeUI();
+}
+
+applyTouchModeUI();
+
+if (touchBtnMode) {
+  touchBtnMode.onclick = () => {
+    const idx = TOUCH_MODES.findIndex((m) => m.id === touchMode);
+    const next = TOUCH_MODES[(idx + 1) % TOUCH_MODES.length];
+    sfx.play("tool_switch");
+    setTouchMode(next.id, true);
+  };
+}
+
+// --- Virtual Round Joystick (fixed center in joy_tap, floating thumb origin in joystick) ---
+let activeJoyPointer = null;
+let joyCenterX = 0;
+let joyCenterY = 0;
+const JOY_MAX_RADIUS = 38;
+const JOY_DEADZONE = 11;
+
+function updateJoystickFromPoint(clientX, clientY) {
+  const dx = clientX - joyCenterX;
+  const dy = clientY - joyCenterY;
+  const dist = Math.hypot(dx, dy);
+  const clamped = Math.min(dist, JOY_MAX_RADIUS);
+  const ratio = dist > 0 ? clamped / dist : 0;
+  const kx = dx * ratio;
+  const ky = dy * ratio;
+  joyKnob.style.transform = `translate(calc(-50% + ${kx.toFixed(1)}px), calc(-50% + ${ky.toFixed(1)}px))`;
+
+  if (dist < JOY_DEADZONE) {
+    setTouchDirection(null);
+    return;
+  }
+  clearAutoNav();
+  const dir = Math.abs(dx) >= Math.abs(dy) ? (dx > 0 ? "RIGHT" : "LEFT") : dy > 0 ? "DOWN" : "UP";
+  setTouchDirection(dir);
+}
+
+joyZone.addEventListener("pointerdown", (e) => {
   e.preventDefault();
   music.unlockAndStart();
-  activeDpadPointer = e.pointerId;
-  dpadEl.setPointerCapture?.(e.pointerId);
-  setTouchDirection(dirFromDpadPoint(e.clientX, e.clientY));
+  activeJoyPointer = e.pointerId;
+  joyZone.setPointerCapture?.(e.pointerId);
+  joyZone.classList.add("active");
+  const r = joyZone.getBoundingClientRect();
+  if (touchMode === "joystick") {
+    // Floating joystick: center right under the thumb (clamped within pad margins)
+    const pad = 48;
+    const localX = Math.max(pad, Math.min(r.width - pad, e.clientX - r.left));
+    const localY = Math.max(pad, Math.min(r.height - pad, e.clientY - r.top));
+    joyBase.style.left = `${localX}px`;
+    joyBase.style.top = `${localY}px`;
+    joyCenterX = r.left + localX;
+    joyCenterY = r.top + localY;
+  } else {
+    joyBase.style.left = "50%";
+    joyBase.style.top = "50%";
+    joyCenterX = r.left + r.width * 0.5;
+    joyCenterY = r.top + r.height * 0.5;
+  }
+  updateJoystickFromPoint(e.clientX, e.clientY);
 });
-dpadEl.addEventListener("pointermove", (e) => {
-  if (e.pointerId !== activeDpadPointer) return;
-  e.preventDefault();
-  const nextDir = dirFromDpadPoint(e.clientX, e.clientY);
-  if (nextDir) setTouchDirection(nextDir);
-});
-const endDpadPointer = (e) => {
-  if (e.pointerId !== activeDpadPointer) return;
-  activeDpadPointer = null;
-  setTouchDirection(null);
-};
-dpadEl.addEventListener("pointerup", endDpadPointer);
-dpadEl.addEventListener("pointercancel", endDpadPointer);
-dpadEl.addEventListener("lostpointercapture", endDpadPointer);
 
-// --- Direct Canvas Swipe / Drag Control (works alongside D-Pad) ---
+joyZone.addEventListener("pointermove", (e) => {
+  if (e.pointerId !== activeJoyPointer) return;
+  e.preventDefault();
+  updateJoystickFromPoint(e.clientX, e.clientY);
+});
+
+const endJoyPointer = (e) => {
+  if (e.pointerId !== activeJoyPointer) return;
+  activeJoyPointer = null;
+  setTouchDirection(null);
+  resetJoystickVisual();
+};
+joyZone.addEventListener("pointerup", endJoyPointer);
+joyZone.addEventListener("pointercancel", endJoyPointer);
+joyZone.addEventListener("lostpointercapture", endJoyPointer);
+
+// --- Canvas Interaction: Tap-to-Move (joy_tap), Finger Follow (follow), Continuous Swipe (swipe) ---
 let canvasPointer = null;
-let swipeOriginX = 0;
-let swipeOriginY = 0;
-let swipeDir = null;
+let swipeStartX = 0;
+let swipeStartY = 0;
+let swipeMoved = false;
+let lastTargetKey = "";
+
+function tileFromClientPoint(clientX, clientY) {
+  const r = canvas.getBoundingClientRect();
+  if (r.width <= 0 || r.height <= 0) return null;
+  const cols = state.grid[0].length;
+  const rows = state.grid.length;
+  const tx = Math.floor(((clientX - r.left) / r.width) * cols);
+  const ty = Math.floor(((clientY - r.top) / r.height) * rows);
+  if (tx < 0 || tx >= cols || ty < 0 || ty >= rows) return null;
+  return [tx, ty];
+}
+
+function setAutoTargetAtPoint(clientX, clientY, force = false) {
+  const tile = tileFromClientPoint(clientX, clientY);
+  if (!tile) return;
+  const key = `${tile[0]},${tile[1]}`;
+  if (!force && key === lastTargetKey) return;
+  lastTargetKey = key;
+  const result = findSafePath(state, tile[0], tile[1], tool);
+  if (!result) return;
+  autoPath = result.path;
+  autoFaceTarget = result.faceTarget;
+  swipeAutoDir = null;
+  if (autoPath.length === 0 && autoFaceTarget) {
+    const dx = autoFaceTarget[0] - state.player_tile[0];
+    const dy = autoFaceTarget[1] - state.player_tile[1];
+    if (dx === 1) facing = "RIGHT";
+    else if (dx === -1) facing = "LEFT";
+    else if (dy === 1) facing = "DOWN";
+    else if (dy === -1) facing = "UP";
+    tryCutFacingDeadTree();
+    autoFaceTarget = null;
+  }
+}
 
 canvas.addEventListener("pointerdown", (e) => {
   if (e.pointerType === "mouse" && e.button !== 0) return;
@@ -714,37 +907,57 @@ canvas.addEventListener("pointerdown", (e) => {
   e.preventDefault();
   music.unlockAndStart();
   canvasPointer = e.pointerId;
-  swipeOriginX = e.clientX;
-  swipeOriginY = e.clientY;
-  swipeDir = null;
+  swipeStartX = e.clientX;
+  swipeStartY = e.clientY;
+  swipeMoved = false;
+  lastTargetKey = "";
   canvas.setPointerCapture?.(e.pointerId);
+
+  if (touchMode === "joy_tap" || touchMode === "follow") {
+    setAutoTargetAtPoint(e.clientX, e.clientY, true);
+    hapticTick();
+  }
 });
 
 canvas.addEventListener("pointermove", (e) => {
   if (e.pointerId !== canvasPointer || status !== "PLAYING") return;
   e.preventDefault();
-  const dx = e.clientX - swipeOriginX;
-  const dy = e.clientY - swipeOriginY;
-  const dist = Math.hypot(dx, dy);
-  if (dist < 18) return;
-  const dir = Math.abs(dx) >= Math.abs(dy) ? (dx > 0 ? "RIGHT" : "LEFT") : dy > 0 ? "DOWN" : "UP";
-  if (dir !== swipeDir) {
-    swipeDir = dir;
-    setTouchDirection(dir);
+
+  if (touchMode === "joy_tap" || touchMode === "follow") {
+    setAutoTargetAtPoint(e.clientX, e.clientY, false);
+    return;
   }
-  // Keep anchor following slightly behind finger so reversing direction is instant
-  if (dist > 44) {
-    const scale = (dist - 24) / dist;
-    swipeOriginX += dx * scale;
-    swipeOriginY += dy * scale;
+
+  if (touchMode === "swipe") {
+    const dx = e.clientX - swipeStartX;
+    const dy = e.clientY - swipeStartY;
+    const dist = Math.hypot(dx, dy);
+    if (dist < 16) return;
+    swipeMoved = true;
+    const dir = Math.abs(dx) >= Math.abs(dy) ? (dx > 0 ? "RIGHT" : "LEFT") : dy > 0 ? "DOWN" : "UP";
+    if (dir !== swipeAutoDir) {
+      swipeAutoDir = dir;
+      queuedDir = dir;
+      hapticTick();
+      applyTouchModeUI();
+    }
+    // Re-anchor so user can chain multiple turns in a single continuous gesture
+    swipeStartX = e.clientX;
+    swipeStartY = e.clientY;
   }
 });
 
 const endCanvasPointer = (e) => {
   if (e.pointerId !== canvasPointer) return;
   canvasPointer = null;
-  if (swipeDir && touchDir === swipeDir) setTouchDirection(null);
-  swipeDir = null;
+  lastTargetKey = "";
+  if (touchMode === "swipe" && !swipeMoved && swipeAutoDir) {
+    // Quick tap on canvas acts as instant STOP brake in swipe mode
+    swipeAutoDir = null;
+    queuedDir = null;
+    hapticTick();
+    applyTouchModeUI();
+  }
 };
 canvas.addEventListener("pointerup", endCanvasPointer);
 canvas.addEventListener("pointercancel", endCanvasPointer);
@@ -753,7 +966,9 @@ canvas.addEventListener("lostpointercapture", endCanvasPointer);
 // Pause audio cleanly when app goes to background on mobile
 document.addEventListener("visibilitychange", () => {
   if (document.hidden) {
+    clearAutoNav();
     setTouchDirection(null);
+    resetJoystickVisual();
     pressedKeys.clear();
     music.setSuspended(true);
   } else if (status === "PLAYING" || status === "MENU" || status === "BRIEFING") {
@@ -813,6 +1028,79 @@ function keyToDir(code, lowerKey) {
   return null;
 }
 
+function nextAutoPathDirection() {
+  if (!autoPath.length) return null;
+  const [pxTile, pyTile] = state.player_tile;
+  // Pop already-reached waypoints
+  while (autoPath.length && autoPath[0][0] === pxTile && autoPath[0][1] === pyTile) {
+    autoPath.shift();
+  }
+  if (!autoPath.length) {
+    if (autoFaceTarget) {
+      const dx = autoFaceTarget[0] - pxTile;
+      const dy = autoFaceTarget[1] - pyTile;
+      if (dx === 1) facing = "RIGHT";
+      else if (dx === -1) facing = "LEFT";
+      else if (dy === 1) facing = "DOWN";
+      else if (dy === -1) facing = "UP";
+      tryCutFacingDeadTree();
+      autoFaceTarget = null;
+    }
+    return null;
+  }
+  const [nx, ny] = autoPath[0];
+  const dx = nx - pxTile;
+  const dy = ny - pyTile;
+  if (Math.abs(dx) + Math.abs(dy) !== 1) {
+    // Recompute cleanly if player drifted
+    const goal = autoPath[autoPath.length - 1];
+    const recomputed = findSafePath(state, goal[0], goal[1], tool);
+    if (!recomputed || !recomputed.path.length) {
+      clearAutoNav();
+      return null;
+    }
+    autoPath = recomputed.path;
+    return nextAutoPathDirection();
+  }
+  if (!isCellSafeForAuto(state.grid[ny][nx], tool)) {
+    clearAutoNav();
+    return null;
+  }
+  if (dx === 1) return "RIGHT";
+  if (dx === -1) return "LEFT";
+  if (dy === 1) return "DOWN";
+  if (dy === -1) return "UP";
+  return null;
+}
+
+function nextSwipeAutoDirection() {
+  if (!swipeAutoDir) return null;
+  const dMap = { UP: [0, -1], DOWN: [0, 1], LEFT: [-1, 0], RIGHT: [1, 0] };
+  const [dx, dy] = dMap[swipeAutoDir];
+  const nx = state.player_tile[0] + dx;
+  const ny = state.player_tile[1] + dy;
+  const rows = state.grid.length;
+  const cols = state.grid[0].length;
+  if (nx < 0 || nx >= cols || ny < 0 || ny >= rows) {
+    swipeAutoDir = null;
+    applyTouchModeUI();
+    return null;
+  }
+  const nextCell = state.grid[ny][nx];
+  // Auto-stop safely before blocking walls, or flowers/brambles when using mower
+  if (isCellBlocking(nextCell) || (tool === "mower" && (nextCell === "F" || nextCell === "R"))) {
+    // If facing a dead tree with chainsaw, turn toward it to cut before stopping
+    if (nextCell === "T" && tool === "chainsaw") {
+      facing = swipeAutoDir;
+      tryCutFacingDeadTree();
+    }
+    swipeAutoDir = null;
+    applyTouchModeUI();
+    return null;
+  }
+  return swipeAutoDir;
+}
+
 function currentInputDirection() {
   if (touchDir) return touchDir;
   if (pressedKeys.has("ArrowUp") || pressedKeys.has("w") || pressedKeys.has("z")) return "UP";
@@ -824,6 +1112,10 @@ function currentInputDirection() {
     queuedDir = null;
     return d;
   }
+  const pathDir = nextAutoPathDirection();
+  if (pathDir) return pathDir;
+  const swipeDirNext = nextSwipeAutoDirection();
+  if (swipeDirNext) return swipeDirNext;
   return null;
 }
 
@@ -883,7 +1175,12 @@ function update(dt) {
       if (dir) {
         queuedDir = null;
         facing = dir;
-        applyLogicResult(resolveStep(state, dir, tool));
+        const stepRes = resolveStep(state, dir, tool);
+        applyLogicResult(stepRes);
+        if (!stepRes.moved && (autoPath.length || swipeAutoDir)) {
+          clearAutoNav();
+          applyTouchModeUI();
+        }
       }
     }
     updateHud();
@@ -922,6 +1219,25 @@ function render() {
 
   drawWorldShadows(ctx, state.grid, state.multi_props, px, py);
   for (const p of state.multi_props) drawMultiProp(ctx, p.code, p.x, p.y, p.w, p.h, animTime);
+
+  // Subtle path preview & destination marker for Tap-to-Move / Finger Follow modes
+  if (status === "PLAYING" && autoPath.length > 0) {
+    ctx.save();
+    for (let i = 0; i < autoPath.length - 1; i++) {
+      const [wx, wy] = autoPath[i];
+      ctx.fillStyle = "rgba(255, 244, 140, 0.55)";
+      ctx.beginPath();
+      ctx.arc(wx * TILE_SIZE + TILE_SIZE * 0.5, wy * TILE_SIZE + TILE_SIZE * 0.5, 3, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    const [gx, gy] = autoPath[autoPath.length - 1];
+    const pulse = 0.55 + Math.sin(animTime * 7) * 0.25;
+    ctx.strokeStyle = `rgba(255, 244, 130, ${pulse.toFixed(2)})`;
+    ctx.lineWidth = 2.5;
+    ctx.strokeRect(gx * TILE_SIZE + 3, gy * TILE_SIZE + 3, TILE_SIZE - 6, TILE_SIZE - 6);
+    ctx.restore();
+  }
+
   for (const cr of critters) cr.draw(ctx);
 
   drawAvatar(

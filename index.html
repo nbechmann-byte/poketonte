@@ -13,7 +13,7 @@
   <link rel="manifest" href="manifest.json" />
   <link rel="icon" type="image/png" href="icons/icon-192.png" />
   <link rel="apple-touch-icon" href="icons/icon-192.png" />
-  <link rel="stylesheet" href="style.css?v=6" />
+  <link rel="stylesheet" href="style.css?v=7" />
 </head>
 <body>
   <div id="app" class="app-shell">
@@ -66,19 +66,24 @@
       </div>
     </footer>
 
-    <!-- Touch D-Pad (auto-visible on touch screens, toggleable via PAD button) -->
+    <!-- Touch Controls (4 selectable Android/mobile modes: joy_tap, follow, joystick, swipe) -->
     <section id="touchControls" class="touch-controls hidden" aria-label="Contrôles tactiles">
-      <div id="dpad" class="dpad" role="group" aria-label="Croix directionnelle">
-        <button class="dpad-btn dpad-up" data-dir="UP" type="button" aria-label="Haut">▲</button>
-        <button class="dpad-btn dpad-left" data-dir="LEFT" type="button" aria-label="Gauche">◀</button>
-        <div class="dpad-center" aria-hidden="true"></div>
-        <button class="dpad-btn dpad-right" data-dir="RIGHT" type="button" aria-label="Droite">▶</button>
-        <button class="dpad-btn dpad-down" data-dir="DOWN" type="button" aria-label="Bas">▼</button>
+      <div id="joyZone" class="joy-zone" role="application" aria-label="Joystick virtuel">
+        <div id="joyBase" class="joy-base">
+          <span class="joy-arrow joy-up" data-dir="UP">▲</span>
+          <span class="joy-arrow joy-right" data-dir="RIGHT">▶</span>
+          <span class="joy-arrow joy-down" data-dir="DOWN">▼</span>
+          <span class="joy-arrow joy-left" data-dir="LEFT">◀</span>
+          <div id="joyKnob" class="joy-knob"></div>
+        </div>
       </div>
       <div class="touch-side-actions">
-        <div class="touch-tip">Croix glissante ou glisser sur le jardin</div>
-        <button id="touchBtnNextTool" class="gbc-btn btn-blue" type="button">OUTIL ↻</button>
-        <button id="touchBtnReset" class="gbc-btn btn-orange" type="button">RESET</button>
+        <div id="touchModeTip" class="touch-tip">Joystick + touche une case du jardin</div>
+        <button id="touchBtnMode" class="gbc-btn btn-green" type="button" title="Changer le mode de déplacement tactile">MODE: JOY+TAP</button>
+        <div class="touch-action-pair">
+          <button id="touchBtnNextTool" class="gbc-btn btn-blue" type="button">OUTIL ↻</button>
+          <button id="touchBtnReset" class="gbc-btn btn-orange" type="button">RESET</button>
+        </div>
       </div>
     </section>
   </div>
@@ -88,6 +93,6 @@
     <div id="modalCard" class="gbc-box modal-card"></div>
   </div>
 
-  <script type="module" src="js/main.js?v=6"></script>
+  <script type="module" src="js/main.js?v=7"></script>
 </body>
 </html>
