@@ -3,7 +3,7 @@ import {
   MULTI_TILE_MAP,
   NON_WALKABLE_CELLS,
   SHOP_UPGRADE_MAP,
-} from "./config.js?v=7";
+} from "./config.js?v=8";
 
 export const COMBO_WINDOW_SEC = 1.35;
 export const STAR_SPEED_RATIO = 0.30;

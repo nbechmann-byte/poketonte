@@ -13,7 +13,7 @@
   <link rel="manifest" href="manifest.json" />
   <link rel="icon" type="image/png" href="icons/icon-192.png" />
   <link rel="apple-touch-icon" href="icons/icon-192.png" />
-  <link rel="stylesheet" href="style.css?v=7" />
+  <link rel="stylesheet" href="style.css?v=8" />
 </head>
 <body>
   <div id="app" class="app-shell">
@@ -66,7 +66,7 @@
       </div>
     </footer>
 
-    <!-- Touch Controls (4 selectable Android/mobile modes: joy_tap, follow, joystick, swipe) -->
+    <!-- Touch Controls (2 Android/mobile modes: joystick, swipe) -->
     <section id="touchControls" class="touch-controls hidden" aria-label="Contrôles tactiles">
       <div id="joyZone" class="joy-zone" role="application" aria-label="Joystick virtuel">
         <div id="joyBase" class="joy-base">
@@ -78,8 +78,8 @@
         </div>
       </div>
       <div class="touch-side-actions">
-        <div id="touchModeTip" class="touch-tip">Joystick + touche une case du jardin</div>
-        <button id="touchBtnMode" class="gbc-btn btn-green" type="button" title="Changer le mode de déplacement tactile">MODE: JOY+TAP</button>
+        <div id="touchModeTip" class="touch-tip">Pose ton pouce n'importe où dans la zone</div>
+        <button id="touchBtnMode" class="gbc-btn btn-green" type="button" title="Basculer entre Joystick et Swipe">MODE: JOYSTICK</button>
         <div class="touch-action-pair">
           <button id="touchBtnNextTool" class="gbc-btn btn-blue" type="button">OUTIL ↻</button>
           <button id="touchBtnReset" class="gbc-btn btn-orange" type="button">RESET</button>
@@ -93,6 +93,6 @@
     <div id="modalCard" class="gbc-box modal-card"></div>
   </div>
 
-  <script type="module" src="js/main.js?v=7"></script>
+  <script type="module" src="js/main.js?v=8"></script>
 </body>
 </html>

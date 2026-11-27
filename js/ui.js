@@ -9,11 +9,11 @@ import {
   SHOP_UPGRADES,
   TILE_SIZE,
   TOOL_META,
-} from "./config.js?v=7";
-import { extractMultiPropsFromGrid, normalizeGrid } from "./logic.js?v=7";
-import { drawAvatar, drawToolInHand } from "./render_avatar.js?v=7";
-import { drawMultiProp } from "./render_props.js?v=7";
-import { drawLawnBaseTile, drawTileByCode, getBorderNeighbors } from "./render_tiles.js?v=7";
+} from "./config.js?v=8";
+import { extractMultiPropsFromGrid, normalizeGrid } from "./logic.js?v=8";
+import { drawAvatar, drawToolInHand } from "./render_avatar.js?v=8";
+import { drawMultiProp } from "./render_props.js?v=8";
+import { drawLawnBaseTile, drawTileByCode, getBorderNeighbors } from "./render_tiles.js?v=8";
 import {
   buyProfileUpgrade,
   defaultAvatar,
@@ -22,7 +22,7 @@ import {
   sanitizeProfileName,
   saveProfilesStore,
   totalProfileStars,
-} from "./storage.js?v=7";
+} from "./storage.js?v=8";
 
 function starsHtml(count, big = false) {
   let out = "";
