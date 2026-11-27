@@ -4,8 +4,8 @@ import {
   TILE_SIZE,
   TOOL_META,
   TOOLS,
-} from "./config.js?v=5";
-import { LEVELS_DATA } from "./levels_data.js?v=5";
+} from "./config.js?v=6";
+import { LEVELS_DATA } from "./levels_data.js?v=6";
 import {
   evaluateLevelStars,
   getToolSpeed,
@@ -14,9 +14,9 @@ import {
   resolveStep,
   tryCutFacingDeadTree as logicCutFacingTree,
   updateComboTimer,
-} from "./logic.js?v=5";
-import { drawAvatar, drawToolInHand } from "./render_avatar.js?v=5";
-import { drawMultiProp } from "./render_props.js?v=5";
+} from "./logic.js?v=6";
+import { drawAvatar, drawToolInHand } from "./render_avatar.js?v=6";
+import { drawMultiProp } from "./render_props.js?v=6";
 import {
   AmbientCritter,
   FloatingText,
@@ -29,16 +29,16 @@ import {
   getLevelSeason,
   spawnCutAnimation,
   spawnMowerSmoke,
-} from "./render_tiles.js?v=5";
-import { MusicPlayer, pickTrackForLevel } from "./music.js?v=5";
-import { SoundManager } from "./sound.js?v=5";
+} from "./render_tiles.js?v=6";
+import { MusicPlayer, pickTrackForLevel } from "./music.js?v=6";
+import { SoundManager } from "./sound.js?v=6";
 import {
   computeLevelScoreGain,
   loadProfilesStore,
   recordLevelStars,
   saveProfilesStore,
-} from "./storage.js?v=5";
-import { ModalUI } from "./ui.js?v=5";
+} from "./storage.js?v=6";
+import { ModalUI } from "./ui.js?v=6";
 
 const canvas = document.getElementById("gameCanvas");
 const ctx = canvas.getContext("2d");
@@ -59,11 +59,13 @@ const statWoodBag = document.getElementById("statWoodBag");
 const statCombo = document.getElementById("statCombo");
 const toolBarEl = document.getElementById("toolBar");
 const toolHintEl = document.getElementById("toolHint");
+const btnInstall = document.getElementById("btnInstall");
 const btnMusic = document.getElementById("btnMusic");
 const btnMute = document.getElementById("btnMute");
 const btnPause = document.getElementById("btnPause");
 const btnTouchToggle = document.getElementById("btnTouchToggle");
 const touchControls = document.getElementById("touchControls");
+const dpadEl = document.getElementById("dpad");
 
 const sfx = new SoundManager();
 const music = new MusicPlayer(sfx);
@@ -630,26 +632,169 @@ btnPause.onclick = () => openPauseMenu();
 btnTouchToggle.onclick = () => touchControls.classList.toggle("hidden");
 
 // Auto-show touch D-pad on touch-capable screens
-if ("ontouchstart" in window || navigator.maxTouchPoints > 0) {
+const isTouchDevice =
+  "ontouchstart" in window ||
+  navigator.maxTouchPoints > 0 ||
+  window.matchMedia?.("(pointer: coarse)").matches;
+if (isTouchDevice) {
   touchControls.classList.remove("hidden");
 }
 
+function hapticTick() {
+  try {
+    if (navigator.vibrate) navigator.vibrate(8);
+  } catch {
+    // Ignore on unsupported browsers
+  }
+}
+
+// --- Sliding GBC D-Pad (single pointer capture across the whole cross) ---
+const dpadButtons = new Map();
 document.querySelectorAll(".dpad-btn").forEach((btn) => {
-  const dir = btn.dataset.dir;
-  const down = (e) => {
-    e.preventDefault();
-    touchDir = dir;
-    btn.classList.add("pressed");
-  };
-  const up = () => {
-    if (touchDir === dir) touchDir = null;
-    btn.classList.remove("pressed");
-  };
-  btn.addEventListener("pointerdown", down);
-  btn.addEventListener("pointerup", up);
-  btn.addEventListener("pointerleave", up);
-  btn.addEventListener("pointercancel", up);
+  dpadButtons.set(btn.dataset.dir, btn);
 });
+
+function setTouchDirection(dir) {
+  if (dir !== touchDir) {
+    if (dir) {
+      queuedDir = dir;
+      hapticTick();
+    }
+    touchDir = dir;
+    for (const [d, btn] of dpadButtons.entries()) {
+      btn.classList.toggle("pressed", d === dir);
+    }
+  }
+}
+
+function dirFromDpadPoint(clientX, clientY) {
+  const r = dpadEl.getBoundingClientRect();
+  const cx = r.left + r.width * 0.5;
+  const cy = r.top + r.height * 0.5;
+  const dx = clientX - cx;
+  const dy = clientY - cy;
+  const dist = Math.hypot(dx, dy);
+  if (dist < 10) return null;
+  if (Math.abs(dx) >= Math.abs(dy)) return dx > 0 ? "RIGHT" : "LEFT";
+  return dy > 0 ? "DOWN" : "UP";
+}
+
+let activeDpadPointer = null;
+dpadEl.addEventListener("pointerdown", (e) => {
+  e.preventDefault();
+  music.unlockAndStart();
+  activeDpadPointer = e.pointerId;
+  dpadEl.setPointerCapture?.(e.pointerId);
+  setTouchDirection(dirFromDpadPoint(e.clientX, e.clientY));
+});
+dpadEl.addEventListener("pointermove", (e) => {
+  if (e.pointerId !== activeDpadPointer) return;
+  e.preventDefault();
+  const nextDir = dirFromDpadPoint(e.clientX, e.clientY);
+  if (nextDir) setTouchDirection(nextDir);
+});
+const endDpadPointer = (e) => {
+  if (e.pointerId !== activeDpadPointer) return;
+  activeDpadPointer = null;
+  setTouchDirection(null);
+};
+dpadEl.addEventListener("pointerup", endDpadPointer);
+dpadEl.addEventListener("pointercancel", endDpadPointer);
+dpadEl.addEventListener("lostpointercapture", endDpadPointer);
+
+// --- Direct Canvas Swipe / Drag Control (works alongside D-Pad) ---
+let canvasPointer = null;
+let swipeOriginX = 0;
+let swipeOriginY = 0;
+let swipeDir = null;
+
+canvas.addEventListener("pointerdown", (e) => {
+  if (e.pointerType === "mouse" && e.button !== 0) return;
+  if (status !== "PLAYING") return;
+  e.preventDefault();
+  music.unlockAndStart();
+  canvasPointer = e.pointerId;
+  swipeOriginX = e.clientX;
+  swipeOriginY = e.clientY;
+  swipeDir = null;
+  canvas.setPointerCapture?.(e.pointerId);
+});
+
+canvas.addEventListener("pointermove", (e) => {
+  if (e.pointerId !== canvasPointer || status !== "PLAYING") return;
+  e.preventDefault();
+  const dx = e.clientX - swipeOriginX;
+  const dy = e.clientY - swipeOriginY;
+  const dist = Math.hypot(dx, dy);
+  if (dist < 18) return;
+  const dir = Math.abs(dx) >= Math.abs(dy) ? (dx > 0 ? "RIGHT" : "LEFT") : dy > 0 ? "DOWN" : "UP";
+  if (dir !== swipeDir) {
+    swipeDir = dir;
+    setTouchDirection(dir);
+  }
+  // Keep anchor following slightly behind finger so reversing direction is instant
+  if (dist > 44) {
+    const scale = (dist - 24) / dist;
+    swipeOriginX += dx * scale;
+    swipeOriginY += dy * scale;
+  }
+});
+
+const endCanvasPointer = (e) => {
+  if (e.pointerId !== canvasPointer) return;
+  canvasPointer = null;
+  if (swipeDir && touchDir === swipeDir) setTouchDirection(null);
+  swipeDir = null;
+};
+canvas.addEventListener("pointerup", endCanvasPointer);
+canvas.addEventListener("pointercancel", endCanvasPointer);
+canvas.addEventListener("lostpointercapture", endCanvasPointer);
+
+// Pause audio cleanly when app goes to background on mobile
+document.addEventListener("visibilitychange", () => {
+  if (document.hidden) {
+    setTouchDirection(null);
+    pressedKeys.clear();
+    music.setSuspended(true);
+  } else if (status === "PLAYING" || status === "MENU" || status === "BRIEFING") {
+    music.setSuspended(false);
+  }
+});
+
+// --- PWA Service Worker & Native Android Install Button ---
+if ("serviceWorker" in navigator) {
+  window.addEventListener("load", () => {
+    navigator.serviceWorker.register("./sw.js").catch(() => {
+      // Non-fatal on restricted origins
+    });
+  });
+}
+
+let deferredInstallPrompt = null;
+window.addEventListener("beforeinstallprompt", (e) => {
+  e.preventDefault();
+  deferredInstallPrompt = e;
+  btnInstall?.classList.remove("hidden");
+});
+
+window.addEventListener("appinstalled", () => {
+  deferredInstallPrompt = null;
+  btnInstall?.classList.add("hidden");
+});
+
+if (btnInstall) {
+  btnInstall.onclick = async () => {
+    if (!deferredInstallPrompt) return;
+    deferredInstallPrompt.prompt();
+    try {
+      await deferredInstallPrompt.userChoice;
+    } catch {
+      // Ignore
+    }
+    deferredInstallPrompt = null;
+    btnInstall.classList.add("hidden");
+  };
+}
 
 document.getElementById("touchBtnReset").onclick = () => {
   if (status === "PLAYING" || status === "LOST") loadLevel(levelIdx);

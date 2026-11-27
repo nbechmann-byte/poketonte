@@ -24,6 +24,7 @@ body {
   margin: 0;
   padding: 0;
   min-height: 100%;
+  overscroll-behavior: none;
   background: radial-gradient(circle at top, #273a27 0%, #141e14 100%);
   color: var(--hud-text);
   font-family: Consolas, "Courier New", monospace;
@@ -39,7 +40,7 @@ body {
 .app-shell {
   width: min(1080px, 100vw);
   min-height: 100dvh;
-  padding: 8px;
+  padding: max(8px, env(safe-area-inset-top)) max(8px, env(safe-area-inset-right)) max(8px, env(safe-area-inset-bottom)) max(8px, env(safe-area-inset-left));
   display: flex;
   flex-direction: column;
   gap: 6px;
@@ -159,6 +160,7 @@ body {
   max-height: 62dvh;
   width: auto;
   height: auto;
+  touch-action: none;
   image-rendering: pixelated;
   image-rendering: crisp-edges;
 }
@@ -259,47 +261,79 @@ body {
   display: flex;
   justify-content: space-between;
   align-items: center;
-  padding: 6px 12px 2px;
+  gap: 12px;
+  padding: 6px 10px 4px;
+  touch-action: none;
 }
 
 .dpad {
   display: grid;
-  grid-template-columns: 52px 52px 52px;
-  grid-template-rows: 48px 48px 48px;
-  gap: 4px;
+  grid-template-columns: 54px 54px 54px;
+  grid-template-rows: 52px 52px 52px;
+  gap: 3px;
+  padding: 6px;
+  border-radius: 18px;
+  background: rgba(16, 26, 16, 0.72);
+  border: 2px solid #0e160e;
+  box-shadow: inset 0 2px 6px rgba(0, 0, 0, 0.5), 0 4px 14px rgba(0, 0, 0, 0.35);
+  touch-action: none;
 }
 
 .dpad-btn {
   background: #2c3e2c;
   color: #e8f4e0;
   border: 2px solid #0e160e;
-  border-radius: 8px;
+  border-radius: 10px;
   font-size: 20px;
   font-weight: 700;
   cursor: pointer;
   touch-action: none;
+  pointer-events: none;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  transition: background-color 0.06s, transform 0.06s;
 }
 
-.dpad-btn:active,
 .dpad-btn.pressed {
-  background: #488054;
+  background: #4ea060;
+  color: #ffffff;
+  box-shadow: 0 0 0 2px #d8f8d8;
   transform: scale(0.95);
 }
 
 .dpad-up { grid-column: 2; grid-row: 1; }
 .dpad-left { grid-column: 1; grid-row: 2; }
-.dpad-center { grid-column: 2; grid-row: 2; background: #1e2a1e; border-radius: 6px; }
+.dpad-center {
+  grid-column: 2;
+  grid-row: 2;
+  background: radial-gradient(circle, #304230 0%, #1c281c 70%);
+  border: 2px solid #0e160e;
+  border-radius: 50%;
+  pointer-events: none;
+}
 .dpad-right { grid-column: 3; grid-row: 2; }
 .dpad-down { grid-column: 2; grid-row: 3; }
 
 .touch-side-actions {
   display: flex;
   flex-direction: column;
-  gap: 10px;
+  align-items: stretch;
+  gap: 8px;
+  min-width: 118px;
+}
+
+.touch-tip {
+  font-size: 10px;
+  color: #b8d2b8;
+  text-align: center;
+  line-height: 1.25;
+  max-width: 132px;
 }
 
 .touch-side-actions .gbc-btn {
-  padding: 12px 18px;
+  min-height: 46px;
+  padding: 10px 14px;
   font-size: 13px;
 }
 
@@ -595,15 +629,93 @@ body {
 }
 
 @media (max-width: 720px) {
+  .app-shell {
+    gap: 5px;
+    justify-content: space-between;
+  }
+  .hud-top {
+    padding: 6px 8px;
+    gap: 4px;
+  }
+  .hud-title {
+    font-size: 12px;
+    max-width: 100%;
+  }
+  .hud-actions {
+    flex-wrap: wrap;
+    gap: 4px;
+  }
+  .hud-actions .gbc-btn {
+    padding: 5px 7px;
+    font-size: 11px;
+    min-height: 32px;
+  }
+  .hud-stats,
+  .hud-bags {
+    font-size: 11px;
+    gap: 4px 10px;
+  }
+  .bar-track {
+    width: 68px;
+  }
+  #gameCanvas {
+    max-width: calc(100vw - 20px);
+    max-height: 46dvh;
+  }
+  .hud-bot {
+    padding: 6px 6px;
+    gap: 4px;
+  }
+  .tool-bar {
+    gap: 4px;
+  }
+  .tool-slot {
+    flex-direction: column;
+    justify-content: center;
+    gap: 2px;
+    padding: 4px 2px;
+    min-height: 46px;
+    text-align: center;
+  }
+  .tool-slot span {
+    font-size: 9px;
+    max-width: 100%;
+  }
+  .tool-hint {
+    font-size: 10.5px;
+    line-height: 1.25;
+  }
   .profile-grid,
   .atlas-grid,
   .editor-grid {
     grid-template-columns: 1fr;
   }
-  .tool-slot span {
-    font-size: 10px;
-  }
   .controls-hint {
     display: none;
+  }
+}
+
+@media (max-height: 520px) and (pointer: coarse) {
+  .hud-top {
+    padding: 4px 8px;
+    gap: 2px;
+  }
+  .hud-bags,
+  .tool-hint,
+  .touch-tip {
+    display: none;
+  }
+  #gameCanvas {
+    max-height: 56dvh;
+  }
+  .dpad {
+    grid-template-columns: 44px 44px 44px;
+    grid-template-rows: 42px 42px 42px;
+    padding: 4px;
+  }
+  .touch-side-actions .gbc-btn {
+    min-height: 38px;
+    padding: 6px 12px;
+    font-size: 12px;
   }
 }

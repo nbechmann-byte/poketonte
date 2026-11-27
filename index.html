@@ -2,9 +2,18 @@
 <html lang="fr">
 <head>
   <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
   <title>PokéTonte — Édition Web GBC</title>
-  <link rel="stylesheet" href="style.css?v=5" />
+  <meta name="description" content="Jeu de tonte rétro inspiré Game Boy Color : 100 jardins, 5 outils, boutique et musique 8-bit." />
+  <meta name="theme-color" content="#182018" />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="apple-mobile-web-app-title" content="PokéTonte" />
+  <link rel="manifest" href="manifest.json" />
+  <link rel="icon" type="image/png" href="icons/icon-192.png" />
+  <link rel="apple-touch-icon" href="icons/icon-192.png" />
+  <link rel="stylesheet" href="style.css?v=6" />
 </head>
 <body>
   <div id="app" class="app-shell">
@@ -13,6 +22,7 @@
       <div class="hud-row hud-header">
         <div id="hudTitle" class="hud-title">PokéTonte — Édition GBC</div>
         <div class="hud-actions">
+          <button id="btnInstall" class="gbc-btn btn-orange hidden" title="Installer PokéTonte comme application">INSTALLER</button>
           <button id="btnTouchToggle" class="gbc-btn btn-sub" title="Afficher/masquer le pad tactile">PAD</button>
           <button id="btnMusic" class="gbc-btn btn-green" title="Musique on/off [N]">MUS</button>
           <button id="btnMute" class="gbc-btn btn-green" title="Son / Muet [M]">SON</button>
@@ -58,16 +68,17 @@
 
     <!-- Touch D-Pad (auto-visible on touch screens, toggleable via PAD button) -->
     <section id="touchControls" class="touch-controls hidden" aria-label="Contrôles tactiles">
-      <div class="dpad">
-        <button class="dpad-btn dpad-up" data-dir="UP" aria-label="Haut">▲</button>
-        <button class="dpad-btn dpad-left" data-dir="LEFT" aria-label="Gauche">◀</button>
-        <div class="dpad-center"></div>
-        <button class="dpad-btn dpad-right" data-dir="RIGHT" aria-label="Droite">▶</button>
-        <button class="dpad-btn dpad-down" data-dir="DOWN" aria-label="Bas">▼</button>
+      <div id="dpad" class="dpad" role="group" aria-label="Croix directionnelle">
+        <button class="dpad-btn dpad-up" data-dir="UP" type="button" aria-label="Haut">▲</button>
+        <button class="dpad-btn dpad-left" data-dir="LEFT" type="button" aria-label="Gauche">◀</button>
+        <div class="dpad-center" aria-hidden="true"></div>
+        <button class="dpad-btn dpad-right" data-dir="RIGHT" type="button" aria-label="Droite">▶</button>
+        <button class="dpad-btn dpad-down" data-dir="DOWN" type="button" aria-label="Bas">▼</button>
       </div>
       <div class="touch-side-actions">
-        <button id="touchBtnReset" class="gbc-btn btn-orange">RESET</button>
-        <button id="touchBtnNextTool" class="gbc-btn btn-blue">OUTIL ↻</button>
+        <div class="touch-tip">Croix glissante ou glisser sur le jardin</div>
+        <button id="touchBtnNextTool" class="gbc-btn btn-blue" type="button">OUTIL ↻</button>
+        <button id="touchBtnReset" class="gbc-btn btn-orange" type="button">RESET</button>
       </div>
     </section>
   </div>
@@ -77,6 +88,6 @@
     <div id="modalCard" class="gbc-box modal-card"></div>
   </div>
 
-  <script type="module" src="js/main.js?v=5"></script>
+  <script type="module" src="js/main.js?v=6"></script>
 </body>
 </html>
