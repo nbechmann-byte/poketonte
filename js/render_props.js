@@ -1,5 +1,5 @@
-import { PALETTE, TILE_SIZE } from "./config.js";
-import { circle, ellipse, line, poly, rect, strokeRect } from "./render_tiles.js";
+import { PALETTE, TILE_SIZE } from "./config.js?v=9";
+import { circle, ellipse, line, poly, rect, strokeRect } from "./render_tiles.js?v=9";
 
 function drawHouse(ctx, px, py, pw, ph, animTime) {
   const wallTop = py + 24;

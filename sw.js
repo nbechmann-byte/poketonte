@@ -1,32 +1,36 @@
-const CACHE_NAME = "poketonte-pwa-v8";
+const CACHE_NAME = "poketonte-pwa-v10";
 
 const PRECACHE_ASSETS = [
   "./",
   "./index.html",
-  "./style.css?v=8",
+  "./style.css?v=10",
   "./manifest.json",
   "./icons/icon-192.png",
   "./icons/icon-512.png",
-  "./js/main.js?v=8",
-  "./js/config.js?v=8",
-  "./js/levels_data.js?v=8",
-  "./js/logic.js?v=8",
-  "./js/music.js?v=8",
-  "./js/render_avatar.js?v=8",
-  "./js/render_props.js?v=8",
-  "./js/render_tiles.js?v=8",
-  "./js/sound.js?v=8",
-  "./js/storage.js?v=8",
-  "./js/ui.js?v=8",
+  "./js/main.js?v=9",
+  "./js/config.js?v=9",
+  "./js/daily.js?v=9",
+  "./js/levels_data.js?v=9",
+  "./js/logic.js?v=9",
+  "./js/music.js?v=9",
+  "./js/render_avatar.js?v=9",
+  "./js/render_props.js?v=9",
+  "./js/render_tiles.js?v=9",
+  "./js/sound.js?v=9",
+  "./js/storage.js?v=9",
+  "./js/ui.js?v=9",
 ];
 
 self.addEventListener("install", (event) => {
   event.waitUntil(
-    caches
-      .open(CACHE_NAME)
-      .then((cache) => cache.addAll(PRECACHE_ASSETS))
-      .then(() => self.skipWaiting())
+    caches.open(CACHE_NAME).then((cache) => cache.addAll(PRECACHE_ASSETS))
   );
+});
+
+self.addEventListener("message", (event) => {
+  if (event.data && event.data.type === "SKIP_WAITING") {
+    self.skipWaiting();
+  }
 });
 
 self.addEventListener("activate", (event) => {
@@ -58,8 +62,11 @@ self.addEventListener("fetch", (event) => {
       .catch(() =>
         caches.match(event.request).then((cached) => {
           if (cached) return cached;
-          if (event.request.mode === "navigate") return caches.match("./index.html");
-          return Response.error();
+          return caches.match(event.request, { ignoreSearch: true }).then((loose) => {
+            if (loose) return loose;
+            if (event.request.mode === "navigate") return caches.match("./index.html");
+            return Response.error();
+          });
         })
       )
   );

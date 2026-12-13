@@ -149,6 +149,20 @@ export class SoundManager {
           [262, 175, 0.24, "saw", 0.13],
         ], 0.02);
         break;
+      case "splash":
+        this._seq(ctx, [
+          [1100, 420, 0.06, "noise", 0.12],
+          [480, 760, 0.055, "triangle", 0.11],
+        ], 0.008);
+        break;
+      case "trophy":
+        this._seq(ctx, [
+          [587, 587, 0.06, "square", 0.11],
+          [740, 740, 0.06, "square", 0.11],
+          [880, 880, 0.07, "square", 0.12],
+          [1175, 1175, 0.18, "square", 0.13],
+        ], 0.015);
+        break;
     }
   }
 }

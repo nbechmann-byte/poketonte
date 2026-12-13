@@ -158,9 +158,46 @@ const TRACKS = {
     ],
     drums: "K.H.S.H.K.KHS.H.".repeat(4),
   },
+
+  challenge: {
+    name: "Duel du Grand Domaine",
+    bpm: 148,
+    lead: [
+      "E5", "G5", "B5", ".", "B5", "A5", "G5", "F#5",
+      "E5", ".", "B4", "E5", "G5", ".", "F#5", ".",
+      "A5", "G5", "F#5", "E5", "D5", ".", "F#5", "A5",
+      "B5", ".", "G5", "E5", "B5", ".", ".", ".",
+      "C6", ".", "B5", "A5", "G5", "F#5", "E5", "G5",
+      "B5", ".", "A5", "G5", "F#5", ".", "D5", ".",
+      "E5", "G5", "B5", "D6", "C6", "B5", "A5", "G5",
+      "F#5", "A5", "B5", "D#5", "E5", ".", ".", ".",
+    ],
+    harm: [
+      "B3", "E4", "G4", "E4", "B3", "E4", "G4", "E4",
+      "B3", "E4", "G4", "E4", "B3", "D#4", "F#4", "D#4",
+      "A3", "D4", "F#4", "D4", "A3", "D4", "F#4", "D4",
+      "B3", "E4", "G4", "E4", "B3", "E4", "G4", "E4",
+      "C4", "E4", "G4", "E4", "C4", "E4", "A4", "E4",
+      "B3", "D4", "G4", "D4", "A3", "D4", "F#4", "D4",
+      "C4", "E4", "G4", "E4", "A3", "C4", "E4", "C4",
+      "B3", "D#4", "F#4", "D#4", "E4", ".", ".", ".",
+    ],
+    bass: [
+      "E2", "E3", "E2", "E3", "E2", "E3", "G2", "B2",
+      "E2", "E3", "G2", "E3", "B2", "B1", "D#2", "F#2",
+      "D2", "D3", "D2", "D3", "A2", "D3", "F#2", "A2",
+      "E2", "E3", "G2", "B2", "E2", "G2", "B2", "E3",
+      "C2", "C3", "G2", "C3", "A2", "A1", "E2", "A2",
+      "G2", "G3", "D3", "G3", "D2", "D3", "A2", "D3",
+      "C2", "C3", "G2", "C3", "A1", "A2", "E2", "A2",
+      "B1", "B2", "F#2", "B2", "E2", ".", "B1", ".",
+    ],
+    drums: "KHKHS.HKHKHSKHS.".repeat(4),
+  },
 };
 
-export function pickTrackForLevel(levelObj) {
+export function pickTrackForLevel(levelObj, isChallenge = false) {
+  if (isChallenge || levelObj?.is_challenge || levelObj?.is_daily) return "challenge";
   const arch = (levelObj?.archetype || levelObj?.name || "").toLowerCase();
   if (arch.includes("bois") || arch.includes("boisé")) return "woods";
   if (arch.includes("parc") || arch.includes("potager")) return "park";

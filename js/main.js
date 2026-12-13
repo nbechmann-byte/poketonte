@@ -4,42 +4,50 @@ import {
   TILE_SIZE,
   TOOL_META,
   TOOLS,
-} from "./config.js?v=8";
-import { LEVELS_DATA } from "./levels_data.js?v=8";
+} from "./config.js?v=9";
+import { generateDailyLevel, getTodayDateKey } from "./daily.js?v=9";
+import { LEVELS_DATA } from "./levels_data.js?v=9";
 import {
   evaluateLevelStars,
+  getRecommendedTool,
+  getRemainingTaskTiles,
   getToolSpeed,
   isCellBlocking,
   isLevelWon,
+  isTileSprayed,
   parseLevel,
   resolveStep,
   tryCutFacingDeadTree as logicCutFacingTree,
   updateComboTimer,
-} from "./logic.js?v=8";
-import { drawAvatar, drawToolInHand } from "./render_avatar.js?v=8";
-import { drawMultiProp } from "./render_props.js?v=8";
+} from "./logic.js?v=9";
+import { drawAvatar, drawToolInHand } from "./render_avatar.js?v=9";
+import { drawMultiProp } from "./render_props.js?v=9";
 import {
   AmbientCritter,
   FloatingText,
   ScreenShake,
   SeasonAmbience,
   drawLanternHalos,
+  drawLastTasksHighlight,
+  drawSprinklerSprays,
   drawTileByCode,
   drawWorldShadows,
   getBorderNeighbors,
   getLevelSeason,
   spawnCutAnimation,
   spawnMowerSmoke,
-} from "./render_tiles.js?v=8";
-import { MusicPlayer, pickTrackForLevel } from "./music.js?v=8";
-import { SoundManager } from "./sound.js?v=8";
+} from "./render_tiles.js?v=9";
+import { MusicPlayer, pickTrackForLevel } from "./music.js?v=9";
+import { SoundManager } from "./sound.js?v=9";
 import {
   computeLevelScoreGain,
+  evaluateAchievements,
   loadProfilesStore,
+  recordDailyWin,
   recordLevelStars,
   saveProfilesStore,
-} from "./storage.js?v=8";
-import { ModalUI } from "./ui.js?v=8";
+} from "./storage.js?v=9";
+import { ModalUI } from "./ui.js?v=9";
 
 const canvas = document.getElementById("gameCanvas");
 const ctx = canvas.getContext("2d");
@@ -71,6 +79,9 @@ const joyBase = document.getElementById("joyBase");
 const joyKnob = document.getElementById("joyKnob");
 const touchBtnMode = document.getElementById("touchBtnMode");
 const touchModeTip = document.getElementById("touchModeTip");
+const updateBanner = document.getElementById("updateBanner");
+const btnApplyUpdate = document.getElementById("btnApplyUpdate");
+const trophyToast = document.getElementById("trophyToast");
 
 const sfx = new SoundManager();
 const music = new MusicPlayer(sfx);
@@ -114,6 +125,11 @@ let status = "MENU"; // MENU | BRIEFING | PLAYING | PAUSED | WON | LOST
 let briefingQueue = [];
 let lastStarReport = null;
 let lastGain = 0;
+let lastNewTrophies = [];
+let lastDailyStreak = 0;
+let activeDailyLevel = null;
+let splashCooldown = 0;
+let trophyToastTimer = null;
 let animTime = 0;
 let lastTs = performance.now();
 
@@ -173,10 +189,26 @@ for (const meta of TOOL_META) {
   toolSlotEls.set(meta.id, { btn, iconCanvas, meta });
 }
 
+function showTrophyToast(trophies) {
+  if (!trophyToast || !trophies || !trophies.length) return;
+  const first = trophies[0];
+  const extra = trophies.length > 1 ? ` (+${trophies.length - 1})` : "";
+  trophyToast.textContent = `${first.icon} Trophée débloqué : ${first.name}${extra} (+${first.rewardCoins} pts)`;
+  trophyToast.classList.remove("hidden");
+  sfx.play("trophy");
+  if (trophyToastTimer) window.clearTimeout(trophyToastTimer);
+  trophyToastTimer = window.setTimeout(() => {
+    trophyToast.classList.add("hidden");
+  }, 4200);
+}
+
 function updateToolBarVisuals() {
+  const suggested = status === "PLAYING" ? getRecommendedTool(state, tool) : null;
+  const goldMower = Boolean(activeProfile?.avatar?.gold_mower);
   for (const [id, { btn, iconCanvas, meta }] of toolSlotEls.entries()) {
     const active = id === tool;
     btn.classList.toggle("active", active);
+    btn.classList.toggle("suggested", Boolean(suggested && id === suggested));
     btn.style.borderColor = active ? meta.accent : "";
     btn.style.color = active ? meta.accent : "";
     const ictx = iconCanvas.getContext("2d");
@@ -189,7 +221,8 @@ function updateToolBarVisuals() {
       id,
       active ? (animTime * 1.4) % 1 : 0,
       active ? animTime : 0,
-      id === "wheelbarrow" ? state.wood_bag : 0
+      id === "wheelbarrow" ? state.wood_bag : 0,
+      goldMower
     );
   }
 }
@@ -230,7 +263,7 @@ function applyLogicResult(res) {
     music.setSuspended(true);
     modal.showLose(
       res.lost_reason,
-      () => loadLevel(levelIdx),
+      () => restartCurrentLevel(),
       () => openPauseMenu()
     );
     return;
@@ -266,8 +299,8 @@ function checkNewBriefings(grid) {
   for (const row of grid) for (const c of row) tokens.add(c);
   if (tokens.has("GL")) tokens.add("L");
   const found = [];
-  for (const tok of ["V", "W", "U", "H", "T", "F", "R", "L", "E"]) {
-    if (tokens.has(tok) && !seenElements.has(tok)) {
+  for (const tok of ["V", "W", "U", "H", "T", "F", "R", "L", "E", "I"]) {
+    if (tokens.has(tok) && !seenElements.has(tok) && INTRO_TIPS[tok]) {
       seenElements.add(tok);
       found.push(INTRO_TIPS[tok]);
     }
@@ -288,9 +321,24 @@ function showNextBriefingOrPlay() {
   }
 }
 
-function loadLevel(idx) {
-  levelIdx = ((idx % levels.length) + levels.length) % levels.length;
-  state = parseLevel(levels, levelIdx, activeProfile.upgrades);
+function restartCurrentLevel() {
+  if (activeDailyLevel) loadDailyGarden();
+  else loadLevel(levelIdx);
+}
+
+function loadDailyGarden() {
+  const dailyObj = generateDailyLevel(getTodayDateKey());
+  loadLevel(levelIdx, dailyObj);
+}
+
+function loadLevel(idx, customDailyObj = null) {
+  if (!customDailyObj) {
+    levelIdx = ((idx % levels.length) + levels.length) % levels.length;
+    activeDailyLevel = null;
+  } else {
+    activeDailyLevel = customDailyObj;
+  }
+  state = parseLevel(levels, levelIdx, activeProfile.upgrades, customDailyObj);
   const rows = state.grid.length;
   const cols = state.grid[0].length;
   canvas.width = cols * TILE_SIZE;
@@ -309,22 +357,24 @@ function loadLevel(idx) {
   moveCooldown = 0;
   smokeTimer = 0;
   critterTimer = 1.2;
+  splashCooldown = 0;
   particles = [];
   floatingTexts = [];
   critters = [];
   shake = new ScreenShake();
-  season = getLevelSeason(levelIdx);
+  season = getLevelSeason(customDailyObj ? -1 : levelIdx, Boolean(state.night));
   ambience = new SeasonAmbience(season, canvas.width, canvas.height);
   lastStarReport = null;
   lastGain = 0;
+  lastNewTrophies = [];
   clearAutoNav();
   touchDir = null;
   queuedDir = null;
 
-  persistProgress(levelIdx);
+  if (!customDailyObj) persistProgress(levelIdx);
   music.setSuspended(false);
   music.setDucked(false);
-  music.setTrack(pickTrackForLevel(levels[levelIdx]));
+  music.setTrack(pickTrackForLevel(customDailyObj || levels[levelIdx], state.is_challenge));
   briefingQueue = checkNewBriefings(state.grid);
   showNextBriefingOrPlay();
   updateHud();
@@ -360,7 +410,8 @@ function openPauseMenu() {
         music.setDucked(false);
         status = prevStatus === "BRIEFING" ? "PLAYING" : prevStatus;
       },
-      restart: () => loadLevel(levelIdx),
+      restart: () => restartCurrentLevel(),
+      daily: () => loadDailyGarden(),
       shop: () => {
         const before = { ...activeProfile.upgrades };
         modal.showShop(activeProfile, profiles, () => {
@@ -368,9 +419,12 @@ function openPauseMenu() {
           openPauseMenu();
         });
       },
+      trophies: () => {
+        modal.showTrophies(activeProfile, () => openPauseMenu());
+      },
       atlas: () => {
         modal.showAtlas(levels, activeProfile, levelIdx, (chosen) => {
-          if (chosen !== null && chosen !== levelIdx) {
+          if (chosen !== null && (chosen !== levelIdx || activeDailyLevel)) {
             loadLevel(chosen);
           } else {
             modal.hide();
@@ -395,45 +449,97 @@ function openProfileSelector() {
   music.setSuspended(false);
   music.setDucked(false);
   music.setTrack("title");
-  modal.showProfileSelector(profiles, levels, activeProfileIdx, (chosenIdx) => {
-    activeProfileIdx = chosenIdx;
-    activeProfile = profiles[activeProfileIdx];
-    seenElements = new Set();
-    loadLevel(Math.min(activeProfile.level_idx, levels.length - 1));
-  });
+  modal.showProfileSelector(
+    profiles,
+    levels,
+    activeProfileIdx,
+    (chosenIdx) => {
+      activeProfileIdx = chosenIdx;
+      activeProfile = profiles[activeProfileIdx];
+      seenElements = new Set();
+      loadLevel(Math.min(activeProfile.level_idx, levels.length - 1));
+    },
+    (chosenIdx) => {
+      activeProfileIdx = chosenIdx;
+      activeProfile = profiles[activeProfileIdx];
+      seenElements = new Set();
+      loadDailyGarden();
+    }
+  );
 }
 
 function completeLevelWin() {
   lastStarReport = evaluateLevelStars(state);
-  recordLevelStars(activeProfile, levelIdx, lastStarReport.stars);
+  if (!activeProfile.stats) activeProfile.stats = {};
+  activeProfile.stats.levels_won = (activeProfile.stats.levels_won || 0) + 1;
+  activeProfile.stats.grass_mowed = (activeProfile.stats.grass_mowed || 0) + (state.session_grass_mowed || 0);
+  activeProfile.stats.trees_cut = (activeProfile.stats.trees_cut || 0) + (state.session_trees_cut || 0);
+  activeProfile.stats.best_combo = Math.max(activeProfile.stats.best_combo || 0, state.best_combo || 0);
+  if (state.is_challenge) {
+    activeProfile.stats.challenges_won = (activeProfile.stats.challenges_won || 0) + 1;
+  }
+  if (!state.ran_out_of_fuel) {
+    activeProfile.stats.no_empty_fuel_wins = (activeProfile.stats.no_empty_fuel_wins || 0) + 1;
+  }
+
+  if (state.is_daily) {
+    const dailyRes = recordDailyWin(activeProfile, state.daily_date || getTodayDateKey(), state.time_left, lastStarReport.stars);
+    lastDailyStreak = dailyRes.streak;
+  } else {
+    recordLevelStars(activeProfile, levelIdx, lastStarReport.stars);
+  }
+
   lastGain = computeLevelScoreGain(
-    levelIdx,
+    state.is_daily ? 5 : levelIdx,
     state.time_left,
     state.combo_bonus,
-    lastStarReport.stars
+    lastStarReport.stars,
+    state.is_challenge
   );
   activeProfile.score += lastGain;
   activeProfile.coins += lastGain;
+
+  lastNewTrophies = evaluateAchievements(activeProfile);
+  if (lastNewTrophies.length) showTrophyToast(lastNewTrophies);
+
   status = "WON";
   music.setSuspended(true);
   sfx.play("win");
-  persistProgress((levelIdx + 1) % levels.length);
+  if (state.is_daily) persistProgress(null);
+  else persistProgress((levelIdx + 1) % levels.length);
   updateHud();
   showWinModal();
 }
 
 function showWinModal() {
-  modal.showWin(lastStarReport, lastGain, state.best_combo, activeProfile.coins, {
-    replay: () => loadLevel(levelIdx),
-    shop: () => {
-      const before = { ...activeProfile.upgrades };
-      modal.showShop(activeProfile, profiles, () => {
-        applyUpgradeDeltasLive(before);
-        showWinModal();
-      });
+  modal.showWin(
+    lastStarReport,
+    lastGain,
+    state.best_combo,
+    activeProfile.coins,
+    {
+      replay: () => restartCurrentLevel(),
+      shop: () => {
+        const before = { ...activeProfile.upgrades };
+        modal.showShop(activeProfile, profiles, () => {
+          applyUpgradeDeltasLive(before);
+          showWinModal();
+        });
+      },
+      next: () => {
+        if (state.is_daily) loadLevel(Math.min(activeProfile.level_idx, levels.length - 1));
+        else loadLevel((levelIdx + 1) % levels.length);
+      },
     },
-    next: () => loadLevel((levelIdx + 1) % levels.length),
-  });
+    {
+      levelName: state.name,
+      timeLeft: state.time_left,
+      isChallenge: state.is_challenge,
+      isDaily: state.is_daily,
+      dailyStreak: lastDailyStreak,
+      newTrophies: lastNewTrophies,
+    }
+  );
 }
 
 function spawnRandomCritter() {
@@ -487,7 +593,9 @@ function spawnRandomCritter() {
 }
 
 function updateHud() {
-  hudTitle.textContent = `${activeProfile.profile_name} | ${state.name} [${levelIdx + 1}/${levels.length}] | PTS: ${activeProfile.coins}`;
+  const modeTag = state.is_daily ? " [DÉFI DU JOUR ×2]" : state.is_challenge ? ` [${levelIdx + 1}/${levels.length} ★×2]` : ` [${levelIdx + 1}/${levels.length}]`;
+  const nightTag = season.isNight ? " 🌙" : "";
+  hudTitle.textContent = `${activeProfile.profile_name} | ${state.name}${modeTag}${nightTag} | PTS: ${activeProfile.coins}`;
   statTime.textContent = `T: ${state.time_left.toFixed(1)}s`;
   statTime.classList.toggle("danger", state.time_left <= 8);
   statGrass.textContent = `HERBE: ${state.grass_remaining}`;
@@ -603,8 +711,10 @@ window.addEventListener("keydown", (e) => {
     return;
   }
   if (status === "WON") {
-    if (e.code === "Enter" || e.code === "Space") loadLevel((levelIdx + 1) % levels.length);
-    else if (e.key.toLowerCase() === "r") loadLevel(levelIdx);
+    if (e.code === "Enter" || e.code === "Space") {
+      if (state.is_daily) loadLevel(Math.min(activeProfile.level_idx, levels.length - 1));
+      else loadLevel((levelIdx + 1) % levels.length);
+    } else if (e.key.toLowerCase() === "r") restartCurrentLevel();
     else if (e.key.toLowerCase() === "b") {
       const before = { ...activeProfile.upgrades };
       modal.showShop(activeProfile, profiles, () => {
@@ -615,7 +725,7 @@ window.addEventListener("keydown", (e) => {
     return;
   }
   if (status === "LOST") {
-    if (e.code === "Enter" || e.code === "Space" || e.key.toLowerCase() === "r") loadLevel(levelIdx);
+    if (e.code === "Enter" || e.code === "Space" || e.key.toLowerCase() === "r") restartCurrentLevel();
     else if (e.code === "Escape") openPauseMenu();
     return;
   }
@@ -625,7 +735,7 @@ window.addEventListener("keydown", (e) => {
       music.setDucked(false);
       status = "PLAYING";
     } else if (e.key.toLowerCase() === "r") {
-      loadLevel(levelIdx);
+      restartCurrentLevel();
     }
     return;
   }
@@ -636,7 +746,7 @@ window.addEventListener("keydown", (e) => {
     return;
   }
   if (e.key.toLowerCase() === "r") {
-    loadLevel(levelIdx);
+    restartCurrentLevel();
     return;
   }
   const hk = detectToolHotkey(e);
@@ -900,12 +1010,49 @@ document.addEventListener("visibilitychange", () => {
   }
 });
 
-// --- PWA Service Worker & Native Android Install Button ---
+// --- PWA Service Worker, Update Banner & Native Android Install Button ---
+let waitingWorker = null;
+function showUpdateBanner(sw) {
+  waitingWorker = sw;
+  updateBanner?.classList.remove("hidden");
+}
+
+if (btnApplyUpdate) {
+  btnApplyUpdate.onclick = () => {
+    if (waitingWorker) {
+      waitingWorker.postMessage({ type: "SKIP_WAITING" });
+    } else {
+      window.location.reload();
+    }
+  };
+}
+
 if ("serviceWorker" in navigator) {
+  let refreshing = false;
+  navigator.serviceWorker.addEventListener("controllerchange", () => {
+    if (refreshing) return;
+    refreshing = true;
+    window.location.reload();
+  });
+
   window.addEventListener("load", () => {
-    navigator.serviceWorker.register("./sw.js").catch(() => {
-      // Non-fatal on restricted origins
-    });
+    navigator.serviceWorker
+      .register("./sw.js")
+      .then((reg) => {
+        if (reg.waiting) showUpdateBanner(reg.waiting);
+        reg.addEventListener("updatefound", () => {
+          const nw = reg.installing;
+          if (!nw) return;
+          nw.addEventListener("statechange", () => {
+            if (nw.state === "installed" && navigator.serviceWorker.controller) {
+              showUpdateBanner(nw);
+            }
+          });
+        });
+      })
+      .catch(() => {
+        // Non-fatal on restricted origins
+      });
   });
 }
 
@@ -936,7 +1083,7 @@ if (btnInstall) {
 }
 
 document.getElementById("touchBtnReset").onclick = () => {
-  if (status === "PLAYING" || status === "LOST") loadLevel(levelIdx);
+  if (status === "PLAYING" || status === "LOST") restartCurrentLevel();
 };
 document.getElementById("touchBtnNextTool").onclick = () => {
   if (status === "PLAYING") {
@@ -1009,7 +1156,20 @@ function update(dt) {
       music.setSuspended(true);
       sfx.play("lose");
       shake.trigger(5, 0.25);
-      modal.showLose("Temps écoulé !", () => loadLevel(levelIdx), () => openPauseMenu());
+      modal.showLose("Temps écoulé !", () => restartCurrentLevel(), () => openPauseMenu());
+    }
+
+    if (state.wet_slow_timer > 0) state.wet_slow_timer = Math.max(0, state.wet_slow_timer - dt);
+    if (splashCooldown > 0) splashCooldown = Math.max(0, splashCooldown - dt);
+    if (
+      splashCooldown <= 0 &&
+      isTileSprayed(state, state.player_tile[0], state.player_tile[1], animTime)
+    ) {
+      state.wet_slow_timer = 1.25;
+      splashCooldown = 1.1;
+      spawnCutAnimation(particles, state.player_tile[0], state.player_tile[1], "I", [0, 0]);
+      sfx.play("splash", 0.35);
+      addFloatingText(state.player_tile[0], state.player_tile[1], "ÉCLABOUSSÉ !", "#80e4ff");
     }
 
     if (tool === "mower" && state.energy >= 1) {
@@ -1096,6 +1256,10 @@ function render() {
 
   drawWorldShadows(ctx, state.grid, state.multi_props, px, py);
   for (const p of state.multi_props) drawMultiProp(ctx, p.code, p.x, p.y, p.w, p.h, animTime);
+  drawSprinklerSprays(ctx, state.sprinklers, animTime);
+  if (status === "PLAYING") {
+    drawLastTasksHighlight(ctx, getRemainingTaskTiles(state), animTime);
+  }
   for (const cr of critters) cr.draw(ctx);
 
   drawAvatar(
@@ -1110,12 +1274,13 @@ function render() {
     activeProfile.avatar,
     state.leaf_bag,
     state.leaf_bag_max,
-    state.wood_bag
+    state.wood_bag,
+    state.wet_slow_timer
   );
 
   for (const p of particles) p.draw(ctx);
   ambience.draw(ctx);
-  drawLanternHalos(ctx, state.grid, animTime, season.lanternStrength);
+  drawLanternHalos(ctx, state.grid, animTime, season.lanternStrength, season.isNight, px, py);
   for (const ft of floatingTexts) ft.draw(ctx);
 
   ctx.restore();

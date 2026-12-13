@@ -3,7 +3,7 @@ import {
   MULTI_TILE_MAP,
   NON_WALKABLE_CELLS,
   SHOP_UPGRADE_MAP,
-} from "./config.js?v=8";
+} from "./config.js?v=9";
 
 export const COMBO_WINDOW_SEC = 1.35;
 export const STAR_SPEED_RATIO = 0.30;
@@ -194,8 +194,59 @@ function inferSpawnUnderlay(norm, sx, sy) {
   return "g";
 }
 
-export function parseLevel(levels, levelIdx, upgrades = null) {
-  const data = levels[levelIdx];
+export function isChallengeLevelIndex(levelIdx) {
+  return levelIdx >= 0 && (levelIdx + 1) % 10 === 0;
+}
+
+export function isSprinklerActive(animTime, sx, sy) {
+  const phase = (animTime + sx * 0.65 + sy * 0.35) % 4.4;
+  return phase < 2.2;
+}
+
+export function isTileSprayed(state, tx, ty, animTime) {
+  if (!state.sprinklers || !state.sprinklers.length) return false;
+  for (const [sx, sy] of state.sprinklers) {
+    if (!isSprinklerActive(animTime, sx, sy)) continue;
+    const manh = Math.abs(tx - sx) + Math.abs(ty - sy);
+    if (manh <= 1) return true;
+  }
+  return false;
+}
+
+function injectLevelSprinklers(grid, levelIdx) {
+  // Deterministic oscillating sprinklers introduced from level 15 onward
+  if (levelIdx < 14) return;
+  const rows = grid.length;
+  const cols = grid[0].length;
+  const cands = [];
+  for (let y = 2; y < rows - 2; y++) {
+    for (let x = 2; x < cols - 2; x++) {
+      const c = grid[y][x];
+      if (c === "P" || c === "5" || c === "6" || c === "9" || c === "g") {
+        let openNbrs = 0;
+        for (const [dx, dy] of [[0, -1], [0, 1], [-1, 0], [1, 0]]) {
+          if (!isCellBlocking(grid[y + dy][x + dx])) openNbrs++;
+        }
+        if (openNbrs >= 3) cands.push([x, y]);
+      }
+    }
+  }
+  if (!cands.length) return;
+  const wanted = levelIdx >= 40 ? 2 : 1;
+  let placed = 0;
+  let cursor = (levelIdx * 7 + 3) % cands.length;
+  const chosen = [];
+  for (let tries = 0; tries < cands.length && placed < wanted; tries++) {
+    const [sx, sy] = cands[(cursor + tries * 5) % cands.length];
+    if (chosen.some(([ox, oy]) => Math.abs(ox - sx) + Math.abs(oy - sy) < 5)) continue;
+    grid[sy][sx] = "I";
+    chosen.push([sx, sy]);
+    placed++;
+  }
+}
+
+export function parseLevel(levels, levelIdx, upgrades = null, customLevelObj = null) {
+  const data = customLevelObj || levels[levelIdx];
   const norm = normalizeGrid(data.grid);
   const grid = [];
   let startPos = [1, 1];
@@ -232,6 +283,19 @@ export function parseLevel(levels, levelIdx, upgrades = null) {
     grid.push(line);
   }
 
+  // Inject sprinklers for standard levels >= 15 if not already placed
+  const hasSprinkler = grid.some((row) => row.includes("I"));
+  if (!customLevelObj && !hasSprinkler) {
+    injectLevelSprinklers(grid, levelIdx);
+  }
+
+  const sprinklers = [];
+  for (let y = 0; y < grid.length; y++) {
+    for (let x = 0; x < grid[y].length; x++) {
+      if (grid[y][x] === "I") sprinklers.push([x, y]);
+    }
+  }
+
   const up = upgrades && typeof upgrades === "object" ? upgrades : {};
   const bagLvl = Math.max(0, Math.floor(up.bag || 0));
   const batLvl = Math.max(0, Math.floor(up.battery || 0));
@@ -249,12 +313,8 @@ export function parseLevel(levels, levelIdx, upgrades = null) {
   const maxEnergy = Number(data.mower_energy || 30) + batBonus;
   const timeLimit = Math.max(1, Number(data.time_limit || 60));
 
-  let optInitial = 0;
-  for (const row of grid) {
-    for (const c of row) {
-      if (c === "U" || c === "H" || c === "T" || c === "D") optInitial++;
-    }
-  }
+  const isDaily = Boolean(data.is_daily);
+  const isChallenge = Boolean(data.is_challenge || (!isDaily && isChallengeLevelIndex(levelIdx)));
 
   return {
     name: data.name || `Niveau ${levelIdx + 1}`,
@@ -271,6 +331,8 @@ export function parseLevel(levels, levelIdx, upgrades = null) {
     stored_wood: 0,
     grid,
     multi_props: extractMultiPropsFromGrid(grid),
+    sprinklers,
+    wet_slow_timer: 0,
     player_tile: startPos,
     grass_remaining: grassCount,
     flowers_remaining: flowerCount,
@@ -286,7 +348,94 @@ export function parseLevel(levels, levelIdx, upgrades = null) {
     best_combo: 0,
     combo_bonus: 0,
     optional_initial: 0,
+    is_challenge: isChallenge,
+    is_daily: isDaily,
+    daily_date: data.daily_date || null,
+    night: Boolean(data.night),
+    session_grass_mowed: 0,
+    session_trees_cut: 0,
+    ran_out_of_fuel: false,
   };
+}
+
+export function getRemainingTaskTiles(state) {
+  const tasks = [];
+  const grid = state.grid;
+  for (let y = 0; y < grid.length; y++) {
+    for (let x = 0; x < grid[y].length; x++) {
+      const c = grid[y][x];
+      if (
+        c === "G" || c === "V" || c === "GL" || c === "L" ||
+        c === "F" || c === "R" || c === "U" || c === "H" ||
+        c === "T" || c === "D"
+      ) {
+        tasks.push([x, y, c]);
+      }
+    }
+  }
+  return tasks;
+}
+
+export function getRecommendedTool(state, currentTool) {
+  const hasGrass = state.grass_remaining > 0;
+  const hasTrim =
+    state.flowers_remaining > 0 ||
+    (state.brambles_remaining || 0) > 0 ||
+    (state.bushes_remaining || 0) > 0 ||
+    (state.hedges_remaining || 0) > 0;
+  const hasLeaves = state.leaves_remaining > 0;
+  let hasDeadTree = false;
+  let hasWoodPile = false;
+  for (const row of state.grid) {
+    for (const c of row) {
+      if (c === "T") hasDeadTree = true;
+      else if (c === "D") hasWoodPile = true;
+    }
+  }
+  const hasCarriedWood = state.wood_bag > 0;
+
+  if (currentTool === "mower") {
+    if (hasGrass && state.energy >= 1) return null;
+    if (hasGrass && state.energy < 1) return "scissors";
+    if (hasTrim) return "scissors";
+    if (hasLeaves) return "rake_shovel";
+    if (hasDeadTree) return "chainsaw";
+    if (hasWoodPile || hasCarriedWood) return "wheelbarrow";
+    return null;
+  }
+  if (currentTool === "scissors") {
+    if (hasTrim || (hasGrass && state.energy < 1)) return null;
+    if (hasGrass) return "mower";
+    if (hasLeaves) return "rake_shovel";
+    if (hasDeadTree) return "chainsaw";
+    if (hasWoodPile || hasCarriedWood) return "wheelbarrow";
+    return null;
+  }
+  if (currentTool === "rake_shovel") {
+    if (hasLeaves) return null;
+    if (hasGrass && state.energy >= 1) return "mower";
+    if (hasTrim) return "scissors";
+    if (hasDeadTree) return "chainsaw";
+    if (hasWoodPile || hasCarriedWood) return "wheelbarrow";
+    return null;
+  }
+  if (currentTool === "chainsaw") {
+    if (hasDeadTree) return null;
+    if (hasWoodPile || hasCarriedWood) return "wheelbarrow";
+    if (hasGrass && state.energy >= 1) return "mower";
+    if (hasTrim) return "scissors";
+    if (hasLeaves) return "rake_shovel";
+    return null;
+  }
+  if (currentTool === "wheelbarrow") {
+    if (hasWoodPile || hasCarriedWood) return null;
+    if (hasDeadTree) return "chainsaw";
+    if (hasGrass && state.energy >= 1) return "mower";
+    if (hasTrim) return "scissors";
+    if (hasLeaves) return "rake_shovel";
+    return null;
+  }
+  return null;
 }
 
 export function isLevelWon(state) {
@@ -310,9 +459,10 @@ export function updateComboTimer(state, dt) {
 
 export function getToolSpeed(state, tool) {
   const mult = state.tool_speed_mult || 1;
-  if (tool === "mower") return 7.5;
-  if (tool === "rake_shovel" || tool === "wheelbarrow") return 6.0 * mult;
-  return 3.4 * mult;
+  const wetMult = state.wet_slow_timer > 0 ? 0.58 : 1.0;
+  if (tool === "mower") return 7.5 * wetMult;
+  if (tool === "rake_shovel" || tool === "wheelbarrow") return 6.0 * mult * wetMult;
+  return 3.4 * mult * wetMult;
 }
 
 function scaledCooldown(state, base) {
@@ -372,6 +522,7 @@ export function tryCutFacingDeadTree(state, facing, tool) {
   const ty = py + dy;
   if (ty >= 0 && ty < grid.length && tx >= 0 && tx < grid[ty].length && grid[ty][tx] === "T") {
     grid[ty][tx] = "D";
+    state.session_trees_cut = (state.session_trees_cut || 0) + 1;
     res.particles.push([tx, ty, "T", [dx, dy]]);
     res.sfx.push(["chainsaw", 0]);
     res.shake = [4.5, 0.2];
@@ -394,6 +545,7 @@ export function resolveStep(state, chosenDir, tool) {
   if (cell === "T") {
     if (tool === "chainsaw") {
       grid[ny][nx] = "D";
+      state.session_trees_cut = (state.session_trees_cut || 0) + 1;
       res.particles.push([nx, ny, "T", [dx, dy]]);
       res.sfx.push(["chainsaw", 0]);
       res.shake = [4.5, 0.2];
@@ -545,7 +697,9 @@ export function resolveStep(state, chosenDir, tool) {
     if (tool === "mower" && state.energy >= 1) {
       if (state.mower_bag < state.mower_bag_max) {
         state.energy = Math.max(0, state.energy - 1);
+        if (state.energy < 1) state.ran_out_of_fuel = true;
         state.mower_bag = Math.min(state.mower_bag_max, state.mower_bag + 1);
+        state.session_grass_mowed = (state.session_grass_mowed || 0) + 1;
         grid[ny][nx] = "G";
         res.particles.push([nx, ny, "V", [dx, dy]]);
         res.sfx.push(["mow_tall", 0]);
@@ -570,12 +724,14 @@ export function resolveStep(state, chosenDir, tool) {
 
   if (tool === "mower" && cell === "G" && canCutGrassNow) {
     state.energy = Math.max(0, state.energy - 1);
+    if (state.energy < 1) state.ran_out_of_fuel = true;
   }
 
   let cutWithScissors = false;
   if (canCutGrassNow) {
     grid[ny][nx] = "g";
     state.grass_remaining = Math.max(0, state.grass_remaining - 1);
+    state.session_grass_mowed = (state.session_grass_mowed || 0) + 1;
     state.mow_stripes.set(
       `${nx},${ny}`,
       chosenDir === "LEFT" || chosenDir === "RIGHT" ? "H" : "V"

@@ -1,4 +1,5 @@
-import { DIRS, MULTI_TILE_MAP, PALETTE, TILE_SIZE } from "./config.js?v=8";
+import { DIRS, MULTI_TILE_MAP, PALETTE, TILE_SIZE } from "./config.js?v=9";
+import { isSprinklerActive } from "./logic.js?v=9";
 
 export function makeRng(seed) {
   let s = (seed >>> 0) || 1;
@@ -249,14 +250,24 @@ export class ScreenShake {
 }
 
 export const SEASONS = [
-  { name: "Printemps", wash: "rgba(180,245,200,0.04)", moteColors: ["#ffe8f0", "#fff8c4", "#dcfcd2"], moteCount: 10, lanternStrength: 0.45 },
-  { name: "Été", wash: "rgba(255,244,180,0.05)", moteColors: ["#fffac8", "#f8f0a8"], moteCount: 8, lanternStrength: 0.55 },
-  { name: "Fin d'après-midi", wash: "rgba(244,168,86,0.09)", moteColors: ["#ffe084", "#fcc068"], moteCount: 10, lanternStrength: 1.0 },
-  { name: "Automne", wash: "rgba(218,134,62,0.08)", moteColors: ["#e0762c", "#f2b038", "#b05426"], moteCount: 14, lanternStrength: 0.85 },
+  { name: "Printemps", wash: "rgba(180,245,200,0.04)", moteColors: ["#ffe8f0", "#fff8c4", "#dcfcd2"], moteCount: 10, lanternStrength: 0.45, isNight: false },
+  { name: "Été", wash: "rgba(255,244,180,0.05)", moteColors: ["#fffac8", "#f8f0a8"], moteCount: 8, lanternStrength: 0.55, isNight: false },
+  { name: "Fin d'après-midi", wash: "rgba(244,168,86,0.09)", moteColors: ["#ffe084", "#fcc068"], moteCount: 10, lanternStrength: 1.0, isNight: false },
+  { name: "Automne", wash: "rgba(218,134,62,0.08)", moteColors: ["#e0762c", "#f2b038", "#b05426"], moteCount: 14, lanternStrength: 0.85, isNight: false },
 ];
 
-export function getLevelSeason(levelIdx) {
-  return SEASONS[Math.floor(levelIdx / 2) % SEASONS.length];
+export const NIGHT_SEASON = {
+  name: "Crépuscule / Nuit",
+  wash: "rgba(14,22,56,0.34)",
+  moteColors: ["#ffe87c", "#c8f8ff", "#fff4b0"],
+  moteCount: 14,
+  lanternStrength: 1.65,
+  isNight: true,
+};
+
+export function getLevelSeason(levelIdx, forceNight = false) {
+  if (forceNight || (levelIdx >= 0 && (levelIdx + 1) % 7 === 0)) return NIGHT_SEASON;
+  return SEASONS[Math.floor(Math.max(0, levelIdx) / 2) % SEASONS.length];
 }
 
 export class SeasonAmbience {
@@ -369,6 +380,8 @@ export function spawnCutAnimation(particles, tx, ty, kind, dirVec = [0, 0]) {
     burst(9, [PALETTE.tall_blade_mid, PALETTE.leaf_b, PALETTE.log_wood], 4, 30, 80, 180);
   } else if (kind === "E") {
     burst(12, [PALETTE.fuel_cap, PALETTE.fuel_can_red, "#fff094"], 4, 40, 105, 90, true);
+  } else if (kind === "I") {
+    burst(14, [PALETTE.sprinkler_spray, PALETTE.water_blue, "#e8fbff"], 4, 45, 115, 160, false);
   }
 }
 
@@ -1013,6 +1026,94 @@ function drawBatteryTile(ctx, tx, ty, animTime) {
   rect(ctx, "#fff8c4", bx + 8, by + 8, 2, 2);
 }
 
+function drawSprinklerTile(ctx, tx, ty, animTime) {
+  const x = tx * TILE_SIZE, y = ty * TILE_SIZE;
+  drawLawnBaseTile(ctx, tx, ty);
+  const cx = x + 16, cy = y + 16;
+  const active = isSprinklerActive(animTime, tx, ty);
+
+  // Dark base ring & recessed water tray
+  circle(ctx, PALETTE.frame_dark, cx, cy, 8);
+  circle(ctx, PALETTE.sprinkler_metal, cx, cy, 6.5);
+  circle(ctx, "#526270", cx, cy, 4);
+
+  // Rotating twin brass nozzles
+  const ang = active ? animTime * 7.5 : (tx + ty) * 0.9;
+  const dx = Math.cos(ang) * 7;
+  const dy = Math.sin(ang) * 7;
+  line(ctx, PALETTE.frame_dark, cx - dx, cy - dy, cx + dx, cy + dy, 4);
+  line(ctx, "#f0c858", cx - dx, cy - dy, cx + dx, cy + dy, 2);
+  circle(ctx, active ? "#7cd8ff" : "#dce6ee", cx, cy, 2.2, PALETTE.frame_dark, 1);
+
+  if (active) {
+    // Subtle shimmering puddle ring around nozzle
+    ctx.save();
+    ctx.strokeStyle = "rgba(124, 216, 255, 0.72)";
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    ctx.arc(cx, cy, 9 + Math.sin(animTime * 14) * 2, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.restore();
+  }
+}
+
+export function drawSprinklerSprays(ctx, sprinklers, animTime) {
+  if (!sprinklers || !sprinklers.length) return;
+  ctx.save();
+  for (const [sx, sy] of sprinklers) {
+    if (!isSprinklerActive(animTime, sx, sy)) continue;
+    const cx = sx * TILE_SIZE + 16;
+    const cy = sy * TILE_SIZE + 16;
+
+    // Highlight the 4 orthogonal wet tiles + center so danger zone is 100% readable
+    for (const [ox, oy] of [[0, 0], [0, -1], [0, 1], [-1, 0], [1, 0]]) {
+      const tx = (sx + ox) * TILE_SIZE;
+      const ty = (sy + oy) * TILE_SIZE;
+      ctx.fillStyle = "rgba(96, 200, 255, 0.22)";
+      ctx.fillRect(tx + 2, ty + 2, TILE_SIZE - 4, TILE_SIZE - 4);
+      ctx.strokeStyle = "rgba(160, 232, 255, 0.52)";
+      ctx.lineWidth = 1;
+      ctx.strokeRect(tx + 2.5, ty + 2.5, TILE_SIZE - 5, TILE_SIZE - 5);
+    }
+
+    // Animated rotating water arcs shooting out
+    const baseAng = animTime * 7.5;
+    for (let k = 0; k < 4; k++) {
+      const a = baseAng + (k * Math.PI) / 2;
+      const reach = 26 + Math.sin(animTime * 16 + k) * 5;
+      const ex = cx + Math.cos(a) * reach;
+      const ey = cy + Math.sin(a) * reach;
+      ctx.strokeStyle = "rgba(180, 240, 255, 0.85)";
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.moveTo(cx, cy);
+      ctx.lineTo(ex, ey);
+      ctx.stroke();
+      circle(ctx, "rgba(224, 250, 255, 0.9)", ex, ey, 2.2);
+    }
+  }
+  ctx.restore();
+}
+
+export function drawLastTasksHighlight(ctx, taskTiles, animTime) {
+  if (!taskTiles || taskTiles.length === 0 || taskTiles.length > 3) return;
+  const pulse = 0.55 + Math.sin(animTime * 7.5) * 0.35;
+  const expand = Math.sin(animTime * 7.5) * 1.6;
+  ctx.save();
+  for (const [tx, ty] of taskTiles) {
+    const x = tx * TILE_SIZE;
+    const y = ty * TILE_SIZE;
+    // Soft golden beacon fill
+    ctx.fillStyle = `rgba(255, 234, 96, ${(0.18 * pulse).toFixed(2)})`;
+    ctx.fillRect(x + 1, y + 1, TILE_SIZE - 2, TILE_SIZE - 2);
+    // Crisp pulsing golden targeting frame
+    ctx.strokeStyle = `rgba(255, 236, 92, ${pulse.toFixed(2)})`;
+    ctx.lineWidth = 2.5;
+    ctx.strokeRect(x + 2 - expand * 0.5, y + 2 - expand * 0.5, TILE_SIZE - 4 + expand, TILE_SIZE - 4 + expand);
+  }
+  ctx.restore();
+}
+
 export function drawTileByCode(ctx, tx, ty, code, animTime, neighbors = null, stripe = null) {
   if (MULTI_TILE_MAP[code]) {
     drawLawnBaseTile(ctx, tx, ty);
@@ -1059,6 +1160,7 @@ export function drawTileByCode(ctx, tx, ty, code, animTime, neighbors = null, st
     case "F": drawFlowerTile(ctx, tx, ty, animTime); break;
     case "f": drawCutFlowerTile(ctx, tx, ty); break;
     case "E": drawBatteryTile(ctx, tx, ty, animTime); break;
+    case "I": drawSprinklerTile(ctx, tx, ty, animTime); break;
     default: drawPathTile(ctx, tx, ty); break;
   }
 }
@@ -1084,16 +1186,38 @@ export function drawWorldShadows(ctx, grid, multiProps, px, py) {
   ctx.restore();
 }
 
-export function drawLanternHalos(ctx, grid, animTime, strength = 0.7) {
-  if (strength <= 0) return;
+export function drawLanternHalos(ctx, grid, animTime, strength = 0.7, isNight = false, px = null, py = null) {
+  if (strength <= 0 && !isNight) return;
+  ctx.save();
+  if (isNight) {
+    // Soft headlamp glow around player at night so nearby tiles stay ultra legible
+    if (px !== null && py !== null) {
+      const gradP = ctx.createRadialGradient(px, py, 8, px, py, 74);
+      gradP.addColorStop(0, "rgba(255, 244, 188, 0.24)");
+      gradP.addColorStop(0.6, "rgba(255, 230, 140, 0.09)");
+      gradP.addColorStop(1, "rgba(255, 224, 112, 0)");
+      ctx.fillStyle = gradP;
+      ctx.beginPath();
+      ctx.arc(px, py, 74, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  }
   for (let y = 0; y < grid.length; y++) {
     for (let x = 0; x < grid[y].length; x++) {
       if (grid[y][x] !== "Z") continue;
       const cx = x * TILE_SIZE + TILE_SIZE / 2;
       const cy = y * TILE_SIZE + 12;
       const pulse = 0.88 + 0.12 * Math.sin(animTime * 3.8 + x + y);
-      circle(ctx, `rgba(255,224,112,${(0.14 * strength * pulse).toFixed(3)})`, cx, cy, 26 * pulse);
-      circle(ctx, `rgba(255,240,160,${(0.22 * strength * pulse).toFixed(3)})`, cx, cy, 14 * pulse);
+      const outerR = (isNight ? 58 : 28) * pulse;
+      const grad = ctx.createRadialGradient(cx, cy, 4, cx, cy, outerR);
+      grad.addColorStop(0, `rgba(255,244,172,${Math.min(0.5, 0.24 * strength * pulse).toFixed(3)})`);
+      grad.addColorStop(0.45, `rgba(255,216,96,${Math.min(0.32, 0.14 * strength * pulse).toFixed(3)})`);
+      grad.addColorStop(1, "rgba(255,216,96,0)");
+      ctx.fillStyle = grad;
+      ctx.beginPath();
+      ctx.arc(cx, cy, outerR, 0, Math.PI * 2);
+      ctx.fill();
     }
   }
+  ctx.restore();
 }

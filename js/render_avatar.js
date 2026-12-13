@@ -5,8 +5,8 @@ import {
   HEAD_STYLES,
   LEGS_STYLES,
   PALETTE,
-} from "./config.js";
-import { circle, ellipse, line, poly, rect, strokeRect } from "./render_tiles.js";
+} from "./config.js?v=9";
+import { circle, ellipse, line, poly, rect, strokeRect } from "./render_tiles.js?v=9";
 
 function drawBeerBottle(ctx, px, py, facing, bob) {
   const [dx, dy] = DIRS[facing];
@@ -42,7 +42,7 @@ function drawLeafSack(ctx, px, py, facing, bob, leafBag, leafBagMax) {
   }
 }
 
-export function drawToolInHand(ctx, px, py, facing, tool, stepAnim, animTime, woodBag = 0) {
+export function drawToolInHand(ctx, px, py, facing, tool, stepAnim, animTime, woodBag = 0, goldMower = false) {
   const [dx, dy] = DIRS[facing];
   const perpX = -dy, perpY = dx;
   const bob = Math.abs(Math.sin(stepAnim * Math.PI)) * 2;
@@ -54,24 +54,24 @@ export function drawToolInHand(ctx, px, py, facing, tool, stepAnim, animTime, wo
       const p1x = px + perpX * side, p1y = py + 1 + perpY * side;
       const p2x = mx - dx * 5 + perpX * (side * 0.85), p2y = my - dy * 5 + perpY * (side * 0.85);
       line(ctx, PALETTE.frame_dark, p1x, p1y, p2x, p2y, 3);
-      line(ctx, "#b0bcc6", p1x, p1y, p2x, p2y, 1);
+      line(ctx, goldMower ? "#ffe888" : "#b0bcc6", p1x, p1y, p2x, p2y, 1);
     }
     const bagX = mx - dx * 7, bagY = my - dy * 7;
     const bw = facing === "LEFT" || facing === "RIGHT" ? 7 : 10;
     const bh = facing === "LEFT" || facing === "RIGHT" ? 10 : 7;
     rect(ctx, PALETTE.frame_dark, bagX - bw / 2 - 1, bagY - bh / 2 - 1, bw + 2, bh + 2, 2);
-    rect(ctx, "#30383c", bagX - bw / 2, bagY - bh / 2, bw, bh, 2);
-    line(ctx, "#566268", bagX - bw / 2 + 1, bagY, bagX + bw / 2 - 1, bagY, 1);
+    rect(ctx, goldMower ? "#584414" : "#30383c", bagX - bw / 2, bagY - bh / 2, bw, bh, 2);
+    line(ctx, goldMower ? "#d4a834" : "#566268", bagX - bw / 2 + 1, bagY, bagX + bw / 2 - 1, bagY, 1);
 
     const w = facing === "LEFT" || facing === "RIGHT" ? 19 : 15;
     const h = facing === "LEFT" || facing === "RIGHT" ? 14 : 17;
     const rx = mx - w / 2, ry = my - h / 2;
-    rect(ctx, PALETTE.mower_deck, rx - 1, ry - 1, w + 2, h + 2, 5);
-    rect(ctx, PALETTE.mower_body, rx, ry, w, h, 4);
-    line(ctx, "#f87468", rx + 2, ry + 2, rx + w - 3, ry + 2, 1);
+    rect(ctx, goldMower ? "#9c6c10" : PALETTE.mower_deck, rx - 1, ry - 1, w + 2, h + 2, 5);
+    rect(ctx, goldMower ? "#f4c02c" : PALETTE.mower_body, rx, ry, w, h, 4);
+    line(ctx, goldMower ? "#fff6b0" : "#f87468", rx + 2, ry + 2, rx + w - 3, ry + 2, 1);
     strokeRect(ctx, PALETTE.mower_trim, rx, ry, w, h, 2, 4);
 
-    rect(ctx, PALETTE.mower_engine, mx - 4, my - 4, 8, 7, 2);
+    rect(ctx, goldMower ? "#fff2a8" : PALETTE.mower_engine, mx - 4, my - 4, 8, 7, 2);
     strokeRect(ctx, PALETTE.mower_trim, mx - 4, my - 4, 8, 7, 1, 2);
     circle(ctx, PALETTE.frame_dark, mx, my - 1, 2);
 
@@ -197,7 +197,8 @@ export function drawAvatar(
   avatar,
   leafBag = 0,
   leafBagMax = 8,
-  woodBag = 0
+  woodBag = 0,
+  wetSlowTimer = 0
 ) {
   const [, headCol, headKind] = HEAD_STYLES[(avatar.head || 0) % HEAD_STYLES.length];
   const [, hatCol, hatAcc, hatKind] = HAT_STYLES[(avatar.hat || 0) % HAT_STYLES.length];
@@ -249,6 +250,13 @@ export function drawAvatar(
     line(ctx, stripeCol, ix - 6, iy - 2 - bob, ix + 5, iy - 2 - bob, 1);
   } else if (bodyKind === "top_woman") {
     rect(ctx, shirtCol, ix - 5, iy - 6 - bob, 10, 9, 2);
+    line(ctx, stripeCol, ix, iy - 5 - bob, ix, iy + 2 - bob, 2);
+  } else if (bodyKind === "champion") {
+    // Royal Champion gold & navy jacket with bright shoulder epaulets
+    rect(ctx, stripeCol, ix - 7, iy - 6 - bob, 14, 9, 2);
+    rect(ctx, shirtCol, ix - 5, iy - 6 - bob, 10, 8, 2);
+    rect(ctx, "#fff2a8", ix - 7, iy - 6 - bob, 3, 3, 1);
+    rect(ctx, "#fff2a8", ix + 4, iy - 6 - bob, 3, 3, 1);
     line(ctx, stripeCol, ix, iy - 5 - bob, ix, iy + 2 - bob, 2);
   } else {
     rect(ctx, shirtCol, ix - 6, iy - 6 - bob, 12, 9, 2);
@@ -316,6 +324,33 @@ export function drawAvatar(
     line(ctx, PALETTE.frame_dark, ix, headY - 5, ix, headY - 11, 2);
     circle(ctx, PALETTE.frame_dark, ix, headY - 12, 3);
     circle(ctx, hatAcc, ix, headY - 12, 2);
+  } else if (hatKind === "straw") {
+    // Wide golden straw gardener hat with red ribbon
+    rect(ctx, hatCol, ix - 11, headY - 4, 22, 3, 2);
+    strokeRect(ctx, PALETTE.frame_dark, ix - 11, headY - 4, 22, 3, 1, 2);
+    rect(ctx, hatCol, ix - 6, headY - 9, 12, 5, 2);
+    rect(ctx, hatAcc, ix - 6, headY - 5, 12, 2);
+    strokeRect(ctx, PALETTE.frame_dark, ix - 6, headY - 9, 12, 5, 1, 2);
+  } else if (hatKind === "crown") {
+    // Gleaming golden 3-peak crown with jewel
+    poly(
+      ctx,
+      hatCol,
+      [
+        [ix - 6, headY - 4],
+        [ix - 7, headY - 10],
+        [ix - 3, headY - 7],
+        [ix, headY - 11],
+        [ix + 3, headY - 7],
+        [ix + 7, headY - 10],
+        [ix + 6, headY - 4],
+      ],
+      PALETTE.frame_dark,
+      1
+    );
+    circle(ctx, hatAcc, ix, headY - 6, 1.5);
+    circle(ctx, "#48d888", ix - 4, headY - 6, 1.1);
+    circle(ctx, "#48d888", ix + 4, headY - 6, 1.1);
   }
 
   const eyeR = headKind === "alien" ? 2 : 1.2;
@@ -331,9 +366,16 @@ export function drawAvatar(
     if (hatKind === "cap" || hatKind === "trucker") rect(ctx, hatCol, ix + 2, headY - 3, 6, 2);
   }
 
+  if (wetSlowTimer > 0) {
+    // Water splash droplets around wet slowed player
+    const drip = (animTime * 10) % 6;
+    circle(ctx, "#7cd8ff", ix - 8, iy - 4 + drip, 2);
+    circle(ctx, "#d8f6ff", ix + 8, iy - 8 + ((drip + 3) % 6), 1.8);
+  }
+
   if (tool) {
     if (tool === "rake_shovel") drawLeafSack(ctx, ix, iy, facing, bob, leafBag, leafBagMax);
-    drawToolInHand(ctx, ix, iy, facing, tool, stepPhase, animTime, woodBag);
+    drawToolInHand(ctx, ix, iy, facing, tool, stepPhase, animTime, woodBag, Boolean(avatar?.gold_mower));
     if (hasBeauf && tool !== "mower" && tool !== "wheelbarrow" && tool !== "rake_shovel") {
       drawBeerBottle(ctx, ix, iy, facing, bob);
     }

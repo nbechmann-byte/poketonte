@@ -206,6 +206,16 @@ body {
   transform: translateY(-1px);
 }
 
+@keyframes toolPulse {
+  0%, 100% { box-shadow: 0 0 0 2px rgba(230, 168, 24, 0.35); }
+  50% { box-shadow: 0 0 0 3px rgba(248, 200, 40, 0.95); background: #fffbe0; }
+}
+
+.tool-slot.suggested:not(.active) {
+  border-color: #d89610;
+  animation: toolPulse 1.1s ease-in-out infinite;
+}
+
 .tool-slot canvas {
   flex: 0 0 auto;
   image-rendering: pixelated;
@@ -711,6 +721,154 @@ body.canvas-expanded #gameCanvas {
   min-height: 16px;
 }
 
+/* PWA Update Banner & Trophy Toast */
+.update-banner {
+  position: fixed;
+  top: max(8px, env(safe-area-inset-top));
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 90;
+  background: #1c2c1c;
+  color: #f0fae8;
+  border: 2px solid #f0c038;
+  border-radius: 8px;
+  padding: 6px 10px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 12px;
+  font-weight: 700;
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.55);
+  max-width: 94vw;
+}
+
+.trophy-toast {
+  position: fixed;
+  top: max(12px, env(safe-area-inset-top));
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 95;
+  background: linear-gradient(180deg, #fff5c4 0%, #f0c848 100%);
+  color: #182018;
+  border: 3px solid #182018;
+  border-radius: 8px;
+  padding: 8px 14px;
+  font-size: 12px;
+  font-weight: 700;
+  box-shadow: 0 8px 22px rgba(0, 0, 0, 0.5);
+  text-align: center;
+  max-width: 92vw;
+}
+
+.badge-challenge {
+  display: inline-block;
+  background: #f4c02c;
+  color: #182018;
+  border: 1px solid #182018;
+  border-radius: 3px;
+  padding: 0 5px;
+  font-size: 10px;
+  font-weight: 700;
+  margin-left: 4px;
+}
+
+.badge-night {
+  display: inline-block;
+  background: #243468;
+  color: #ffe888;
+  border: 1px solid #182018;
+  border-radius: 3px;
+  padding: 0 4px;
+  font-size: 10px;
+  margin-left: 4px;
+}
+
+.trophy-list {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  max-height: 360px;
+  overflow-y: auto;
+}
+
+.trophy-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 10px;
+  background: var(--frame-light);
+  border: 2px solid var(--frame-mid);
+  border-radius: 5px;
+}
+
+.trophy-row.unlocked {
+  background: #fffbe0;
+  border-color: #d89610;
+}
+
+.trophy-icon {
+  font-size: 22px;
+  width: 34px;
+  text-align: center;
+  flex: 0 0 auto;
+}
+
+.trophy-progress-track {
+  height: 7px;
+  background: #c6d4c2;
+  border: 1px solid var(--frame-dark);
+  border-radius: 3px;
+  overflow: hidden;
+  margin-top: 4px;
+}
+
+.trophy-progress-fill {
+  height: 100%;
+  background: #2c9844;
+}
+
+.trophy-row.unlocked .trophy-progress-fill {
+  background: #e6a818;
+}
+
+.transfer-box {
+  background: var(--frame-light);
+  border: 2px solid var(--frame-mid);
+  border-radius: 5px;
+  padding: 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.transfer-textarea {
+  width: 100%;
+  min-height: 66px;
+  padding: 6px 8px;
+  font-family: inherit;
+  font-size: 11px;
+  border: 2px solid var(--frame-mid);
+  border-radius: 4px;
+  background: #ffffff;
+  color: var(--hud-text);
+  resize: vertical;
+  user-select: text;
+  -webkit-user-select: text;
+}
+
+.daily-card {
+  width: 100%;
+  margin-top: 4px;
+  padding: 7px 8px;
+  background: #eef6e8;
+  border: 2px solid var(--accent-green);
+  border-radius: 5px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  align-items: center;
+}
+
 @media (max-width: 720px) {
   .app-shell {
     gap: 5px;
@@ -778,34 +936,161 @@ body.canvas-expanded #gameCanvas {
   }
 }
 
-@media (max-height: 520px) and (pointer: coarse) {
+/* True 3-column handheld landscape mode for Android / mobile screens */
+@media (orientation: landscape) and (max-height: 540px) {
+  html,
+  body {
+    width: 100%;
+    height: 100dvh;
+    overflow: hidden;
+  }
+
+  .app-shell {
+    width: 100%;
+    height: 100%;
+    min-height: 0;
+    max-height: 100%;
+    overflow: hidden;
+    display: grid;
+    grid-template-columns: 158px minmax(0, 1fr) 128px;
+    grid-template-rows: auto minmax(0, 1fr);
+    grid-template-areas:
+      "top top top"
+      "left stage right";
+    gap: 4px;
+    padding: max(4px, env(safe-area-inset-top)) max(6px, env(safe-area-inset-right)) max(4px, env(safe-area-inset-bottom)) max(6px, env(safe-area-inset-left));
+    align-items: stretch;
+    justify-content: stretch;
+  }
+
   .hud-top {
-    padding: 4px 8px;
+    grid-area: top;
+    padding: 3px 8px;
     gap: 2px;
   }
-  .hud-bags,
-  .tool-hint,
-  .touch-tip {
-    display: none;
+
+  .hud-title {
+    font-size: 11px;
   }
-  #gameCanvas {
-    max-height: 56dvh;
+
+  .hud-actions .gbc-btn {
+    padding: 3px 6px;
+    font-size: 10px;
+    min-height: 24px;
   }
+
+  .hud-stats {
+    font-size: 10px;
+    gap: 2px 8px;
+  }
+
+  .hud-bags {
+    font-size: 10px;
+    gap: 2px 8px;
+  }
+
+  .bar-track {
+    width: 56px;
+    height: 9px;
+  }
+
+  .touch-controls {
+    grid-area: left;
+    flex-direction: column;
+    justify-content: space-between;
+    padding: 2px;
+    gap: 4px;
+    min-height: 0;
+  }
+
+  .touch-controls.hidden {
+    display: none !important;
+  }
+
   .joy-zone {
-    height: 124px;
+    width: 100%;
     min-width: 132px;
+    flex: 1 1 auto;
+    height: auto;
+    min-height: 120px;
   }
+
+  .touch-controls.wide-joy .joy-zone {
+    flex: 1 1 auto;
+    height: auto;
+  }
+
   .joy-base {
     width: 102px;
     height: 102px;
   }
+
   .joy-knob {
     width: 42px;
     height: 42px;
   }
+
+  .touch-side-actions {
+    width: 100%;
+    min-width: 0;
+    gap: 4px;
+    flex: 0 0 auto;
+  }
+
   .touch-side-actions .gbc-btn {
-    min-height: 36px;
-    padding: 6px 10px;
-    font-size: 11px;
+    min-height: 30px;
+    padding: 4px 5px;
+    font-size: 10px;
+  }
+
+  .touch-tip {
+    display: none;
+  }
+
+  .stage-wrap {
+    grid-area: stage;
+    min-width: 0;
+    min-height: 0;
+    overflow: hidden;
+  }
+
+  .stage-frame {
+    max-width: 100%;
+    max-height: 100%;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+  }
+
+  #gameCanvas {
+    max-width: 100%;
+    max-height: calc(100dvh - 80px);
+  }
+
+  .hud-bot {
+    grid-area: right;
+    padding: 4px;
+    min-height: 0;
+    overflow: hidden;
+  }
+
+  .tool-bar {
+    grid-template-columns: 1fr;
+    grid-template-rows: repeat(5, minmax(0, 1fr));
+    gap: 3px;
+    height: 100%;
+  }
+
+  .tool-slot {
+    flex-direction: row;
+    justify-content: flex-start;
+    padding: 2px 4px;
+    min-height: 0;
+    font-size: 10px;
+  }
+
+  .tool-hint,
+  .controls-hint {
+    display: none;
   }
 }

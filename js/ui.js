@@ -1,4 +1,5 @@
 import {
+  ACHIEVEMENTS,
   BODY_STYLES,
   ELEMENT_CATALOG,
   FUN_PRESETS,
@@ -9,20 +10,25 @@ import {
   SHOP_UPGRADES,
   TILE_SIZE,
   TOOL_META,
-} from "./config.js?v=8";
-import { extractMultiPropsFromGrid, normalizeGrid } from "./logic.js?v=8";
-import { drawAvatar, drawToolInHand } from "./render_avatar.js?v=8";
-import { drawMultiProp } from "./render_props.js?v=8";
-import { drawLawnBaseTile, drawTileByCode, getBorderNeighbors } from "./render_tiles.js?v=8";
+} from "./config.js?v=9";
+import { getTodayDateKey } from "./daily.js?v=9";
+import { extractMultiPropsFromGrid, isChallengeLevelIndex, normalizeGrid } from "./logic.js?v=9";
+import { drawAvatar, drawToolInHand } from "./render_avatar.js?v=9";
+import { drawMultiProp } from "./render_props.js?v=9";
+import { drawLawnBaseTile, drawTileByCode, getBorderNeighbors } from "./render_tiles.js?v=9";
 import {
   buyProfileUpgrade,
   defaultAvatar,
+  exportProfileCode,
+  getAchievementProgress,
   getLevelStars,
+  importProfileCode,
+  isCosmeticUnlocked,
   makeProfileEntry,
   sanitizeProfileName,
   saveProfilesStore,
   totalProfileStars,
-} from "./storage.js?v=8";
+} from "./storage.js?v=9";
 
 function starsHtml(count, big = false) {
   let out = "";
@@ -80,16 +86,22 @@ export class ModalUI {
     this.overlay.classList.remove("hidden");
   }
 
-  showProfileSelector(profiles, levels, currentIdx, onPlay) {
+  showProfileSelector(profiles, levels, currentIdx, onPlay, onPlayDaily = null) {
     let selected = Math.max(0, Math.min(currentIdx, profiles.length - 1));
     const render = () => {
       this._show(false);
       const cur = profiles[selected];
       const totalLvl = levels.length;
+      const todayKey = getTodayDateKey();
+      const todayRec = cur.daily?.records?.[todayKey] || null;
+      const streak = cur.daily?.streak || 0;
+      const achCount = (cur.achievements || []).length;
+
       this.card.innerHTML = `
         <div class="modal-header">
           <h2 class="modal-title">POKÉTONTE — CHOIX DU PROFIL</h2>
-          <div style="display:flex;gap:6px;">
+          <div style="display:flex;gap:5px;flex-wrap:wrap;">
+            <button id="mTrophyBtn" class="gbc-btn btn-light">🏆 ${achCount}/${ACHIEVEMENTS.length}</button>
             <button id="mShopBtn" class="gbc-btn btn-orange">BOUTIQUE</button>
             <button id="mAtlasBtn" class="gbc-btn btn-blue">ATLAS</button>
           </div>
@@ -102,13 +114,22 @@ export class ModalUI {
             <div style="font-size:12px;">Niveau : ${Math.min(cur.level_idx + 1, totalLvl)}/${totalLvl}</div>
             <div style="font-size:12px;color:#9c5c10;font-weight:700;">Étoiles : ${totalProfileStars(cur)}/${totalLvl * 3}</div>
             <div style="font-size:12px;color:#1e7a34;font-weight:700;">Pièces : ${cur.coins} pts</div>
-            <div style="font-size:12px;color:#2460b0;font-weight:700;">Score : ${cur.score}</div>
+            <div class="daily-card">
+              <div style="font-size:11px;font-weight:700;color:#182018;">📅 JARDIN DU JOUR (${todayKey})</div>
+              <div style="font-size:10.5px;color:#405840;">
+                ${todayRec ? `✓ Réussi (${starsHtml(todayRec.stars)}) • Série ${streak}j` : `Défi mondial ×2 pièces${streak > 0 ? ` • Série ${streak}j` : ""}`}
+              </div>
+              <button id="mDailyBtn" class="gbc-btn btn-green" style="width:100%;padding:5px 8px;font-size:11px;">
+                ${todayRec ? "REJOUER LE DÉFI DU JOUR ▶" : "JOUER LE JARDIN DU JOUR ▶"}
+              </button>
+            </div>
           </div>
         </div>
         <div class="btn-row">
-          <div style="display:flex;gap:6px;">
+          <div style="display:flex;gap:5px;flex-wrap:wrap;">
             <button id="mNewProf" class="gbc-btn btn-blue">+ NOUVEAU</button>
             <button id="mEditProf" class="gbc-btn btn-orange">ÉDITER</button>
+            <button id="mTransferProf" class="gbc-btn btn-light" title="Exporter / Importer votre sauvegarde">TRANSFERT</button>
             ${profiles.length > 1 ? `<button id="mDelProf" class="gbc-btn btn-red">SUPPR.</button>` : ""}
           </div>
           <button id="mPlayBtn" class="gbc-btn btn-green">JOUER ▶</button>
@@ -135,8 +156,11 @@ export class ModalUI {
         listEl.appendChild(row);
       });
 
-      renderAvatarCanvas(this.card.querySelector("#mPrevAv"), cur.avatar, "mower", 112);
+      renderAvatarCanvas(this.card.querySelector("#mPrevAv"), cur.avatar, "mower", 104);
 
+      this.card.querySelector("#mTrophyBtn").onclick = () => {
+        this.showTrophies(cur, () => render());
+      };
       this.card.querySelector("#mShopBtn").onclick = () => {
         this.showShop(cur, profiles, () => render());
       };
@@ -148,6 +172,17 @@ export class ModalUI {
           }
           render();
         });
+      };
+      this.card.querySelector("#mTransferProf").onclick = () => {
+        this.showTransferModal(cur, profiles, (newIdx) => {
+          if (Number.isInteger(newIdx)) selected = newIdx;
+          render();
+        });
+      };
+      this.card.querySelector("#mDailyBtn").onclick = () => {
+        this.hide();
+        if (onPlayDaily) onPlayDaily(selected);
+        else onPlay(selected);
       };
       this.card.querySelector("#mNewProf").onclick = () => {
         const fresh = makeProfileEntry({ profile_name: "Nouveau", avatar: defaultAvatar() });
@@ -184,6 +219,142 @@ export class ModalUI {
       };
     };
     render();
+  }
+
+  showTransferModal(profile, profiles, onBack) {
+    const code = exportProfileCode(profile);
+    let feedback = "";
+    let fbCol = "#1e7a34";
+
+    const render = () => {
+      this._show(false);
+      this.card.innerHTML = `
+        <div class="modal-header">
+          <h2 class="modal-title">TRANSFERT DE SAUVEGARDE (PC ↔ ANDROID)</h2>
+          <button id="trBack" class="gbc-btn btn-blue">RETOUR</button>
+        </div>
+        <div class="transfer-box">
+          <div style="font-size:12px;font-weight:700;">1. EXPORTER « ${profile.profile_name} »</div>
+          <div style="font-size:11px;color:#405840;">Copie ce code ou télécharge le fichier JSON pour transférer ta progression (niveaux, étoiles, pièces, boutique, trophées).</div>
+          <textarea id="trExportCode" class="transfer-textarea" readonly>${code}</textarea>
+          <div style="display:flex;gap:8px;flex-wrap:wrap;">
+            <button id="trCopyBtn" class="gbc-btn btn-green">COPIER LE CODE</button>
+            <button id="trDlBtn" class="gbc-btn btn-orange">TÉLÉCHARGER .JSON</button>
+          </div>
+        </div>
+        <div class="transfer-box">
+          <div style="font-size:12px;font-weight:700;">2. IMPORTER UN PROFIL</div>
+          <div style="font-size:11px;color:#405840;">Colle un code <code>PKT1:...</code> ou charge un fichier <code>.json</code> exporté :</div>
+          <textarea id="trImportCode" class="transfer-textarea" placeholder="Colle ici un code PKT1:... ou du JSON..."></textarea>
+          <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
+            <button id="trImportBtn" class="gbc-btn btn-blue">IMPORTER CE CODE</button>
+            <label class="gbc-btn btn-light" style="cursor:pointer;">
+              CHARGER UN FICHIER .JSON
+              <input id="trFileInput" type="file" accept=".json,.txt" style="display:none;" />
+            </label>
+          </div>
+        </div>
+        <div class="shop-feedback" style="color:${fbCol};">${feedback}</div>
+      `;
+
+      this.card.querySelector("#trBack").onclick = () => onBack(null);
+      this.card.querySelector("#trCopyBtn").onclick = async () => {
+        const area = this.card.querySelector("#trExportCode");
+        area.select();
+        try {
+          if (navigator.clipboard?.writeText) await navigator.clipboard.writeText(code);
+          else document.execCommand("copy");
+          feedback = "Code de sauvegarde copié dans le presse-papiers !";
+          fbCol = "#1e7a34";
+          this.sfx.play("battery");
+        } catch {
+          feedback = "Sélectionne le texte ci-dessus pour le copier.";
+          fbCol = "#9c5c10";
+        }
+        render();
+      };
+      this.card.querySelector("#trDlBtn").onclick = () => {
+        const blob = new Blob([JSON.stringify(makeProfileEntry(profile), null, 2)], { type: "application/json" });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement("a");
+        a.href = url;
+        a.download = `poketonte_${profile.profile_name.toLowerCase().replace(/[^a-z0-9]+/g, "_")}.json`;
+        a.click();
+        setTimeout(() => URL.revokeObjectURL(url), 1000);
+        feedback = "Fichier JSON téléchargé !";
+        fbCol = "#1e7a34";
+        this.sfx.play("battery");
+        render();
+      };
+
+      const doImport = (raw) => {
+        const res = importProfileCode(raw);
+        if (!res.ok) {
+          feedback = res.error;
+          fbCol = "#b82020";
+          this.sfx.play("bag_full");
+          render();
+          return;
+        }
+        profiles.push(res.profile);
+        saveProfilesStore(profiles);
+        this.sfx.play("win");
+        onBack(profiles.length - 1);
+      };
+
+      this.card.querySelector("#trImportBtn").onclick = () => {
+        doImport(this.card.querySelector("#trImportCode").value);
+      };
+      this.card.querySelector("#trFileInput").onchange = (ev) => {
+        const file = ev.target.files?.[0];
+        if (!file) return;
+        const reader = new FileReader();
+        reader.onload = () => doImport(String(reader.result || ""));
+        reader.readAsText(file);
+      };
+    };
+    render();
+  }
+
+  showTrophies(profile, onBack) {
+    this._show(false);
+    const unlockedSet = new Set(profile.achievements || []);
+    this.card.innerHTML = `
+      <div class="modal-header">
+        <div>
+          <h2 class="modal-title">🏆 TROPHÉES POKÉTONTE</h2>
+          <div style="font-size:12px;color:#9c5c10;font-weight:700;">${profile.profile_name} • ${unlockedSet.size}/${ACHIEVEMENTS.length} débloqués</div>
+        </div>
+        <button id="trpBack" class="gbc-btn btn-blue">RETOUR</button>
+      </div>
+      <div id="trpList" class="trophy-list"></div>
+    `;
+
+    const list = this.card.querySelector("#trpList");
+    for (const spec of ACHIEVEMENTS) {
+      const done = unlockedSet.has(spec.id);
+      const curVal = Math.min(spec.target, getAchievementProgress(profile, spec));
+      const pct = Math.round((curVal / Math.max(1, spec.target)) * 100);
+      const row = document.createElement("div");
+      row.className = `trophy-row ${done ? "unlocked" : ""}`;
+      row.innerHTML = `
+        <div class="trophy-icon">${spec.icon}</div>
+        <div style="flex:1 1 auto;min-width:0;">
+          <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;">
+            <strong style="font-size:13px;">${spec.name}</strong>
+            <span style="font-size:11px;font-weight:700;color:${done ? "#1e7a34" : "#405840"};">
+              ${done ? "✓ DÉBLOQUÉ" : `${curVal}/${spec.target}`} • +${spec.rewardCoins} pts
+            </span>
+          </div>
+          <div style="font-size:11px;color:#405840;">${spec.desc}</div>
+          ${spec.unlockLabel ? `<div style="font-size:11px;font-weight:700;color:#9c5c10;">★ ${spec.unlockLabel}</div>` : ""}
+          <div class="trophy-progress-track"><div class="trophy-progress-fill" style="width:${done ? 100 : pct}%;"></div></div>
+        </div>
+      `;
+      list.appendChild(row);
+    }
+
+    this.card.querySelector("#trpBack").onclick = () => onBack();
   }
 
   showAvatarEditor(entry, isNew, onDone) {
@@ -228,16 +399,21 @@ export class ModalUI {
         nameVal = input.value;
       };
 
+      let lockErr = "";
       const partsBox = this.card.querySelector("#edParts");
       for (const [label, key, list] of parts) {
-        const curName = list[av[key] % list.length][0];
+        const item = list[av[key] % list.length];
+        const curName = item[0];
+        const unlockId = item[4] || null;
+        const unlocked = isCosmeticUnlocked(entry, unlockId);
+        if (!unlocked) lockErr = `🔒 « ${curName} » nécessite un Trophée !`;
         const row = document.createElement("div");
         row.className = "editor-row";
         row.innerHTML = `
           <span>${label}</span>
           <div style="display:flex;align-items:center;gap:6px;">
             <button class="gbc-btn btn-light" data-d="-1">◀</button>
-            <span style="min-width:128px;text-align:center;">${curName}</span>
+            <span style="min-width:134px;text-align:center;color:${unlocked ? "#182018" : "#a82424"};">${unlocked ? curName : `🔒 ${curName}`}</span>
             <button class="gbc-btn btn-light" data-d="1">▶</button>
           </div>
         `;
@@ -250,6 +426,34 @@ export class ModalUI {
           };
         });
         partsBox.appendChild(row);
+      }
+
+      // Gold mower cosmetic toggle (unlocked at 30 cumulative stars)
+      const goldUnlocked = isCosmeticUnlocked(entry, "stars_30");
+      const mowerRow = document.createElement("div");
+      mowerRow.className = "editor-row";
+      mowerRow.innerHTML = `
+        <span>Tondeuse</span>
+        <button id="edGoldBtn" class="gbc-btn ${goldUnlocked ? (av.gold_mower ? "btn-orange" : "btn-light") : "btn-sub"}" type="button">
+          ${goldUnlocked ? (av.gold_mower ? "★ TONDEUSE DORÉE" : "Classique Rouge") : "🔒 Tondeuse Dorée (30★)"}
+        </button>
+      `;
+      mowerRow.querySelector("#edGoldBtn").onclick = () => {
+        if (!goldUnlocked) {
+          this.sfx.play("bag_full");
+          return;
+        }
+        av.gold_mower = !av.gold_mower;
+        this.sfx.play("tool_switch");
+        render();
+      };
+      partsBox.appendChild(mowerRow);
+
+      if (lockErr) {
+        const warn = document.createElement("div");
+        warn.style.cssText = "font-size:11px;font-weight:700;color:#b82020;margin-top:2px;";
+        warn.textContent = lockErr;
+        partsBox.appendChild(warn);
       }
 
       const presetsEl = this.card.querySelector("#edPresets");
@@ -267,6 +471,10 @@ export class ModalUI {
 
       this.card.querySelector("#edCancel").onclick = () => onDone(null);
       this.card.querySelector("#edSave").onclick = () => {
+        if (lockErr) {
+          this.sfx.play("bag_full");
+          return;
+        }
         const updated = makeProfileEntry({
           ...entry,
           profile_name: sanitizeProfileName(nameVal),
@@ -363,11 +571,17 @@ export class ModalUI {
       const body = this.card.querySelector("#atBody");
       if (tab === "LEVELS") {
         const cur = levels[selLvl];
+        const curChallenge = isChallengeLevelIndex(selLvl);
+        const curNight = (selLvl + 1) % 7 === 0;
         body.innerHTML = `
           <div class="atlas-grid">
             <div id="atLvlList" class="atlas-list"></div>
             <div class="atlas-preview">
-              <div style="font-weight:700;font-size:13px;">${cur.name} ${starsHtml(getLevelStars(profile, selLvl))}</div>
+              <div style="font-weight:700;font-size:13px;">
+                ${cur.name} ${starsHtml(getLevelStars(profile, selLvl))}
+                ${curChallenge ? `<span class="badge-challenge">DÉFI ★×2</span>` : ""}
+                ${curNight ? `<span class="badge-night">🌙 NUIT</span>` : ""}
+              </div>
               <div style="font-size:11px;color:#405840;">Temps: ${cur.time_limit}s • Essence: ${cur.mower_energy} • Bac: ${cur.mower_bag_max}</div>
               <canvas id="atMini"></canvas>
               <button id="atChooseBtn" class="gbc-btn btn-green">JOUER CE NIVEAU ▶</button>
@@ -378,7 +592,8 @@ export class ModalUI {
         levels.forEach((lvl, i) => {
           const r = document.createElement("div");
           r.className = `atlas-lvl-row ${i === selLvl ? "selected" : ""}`;
-          r.innerHTML = `<span>${i === selLvl ? "▶ " : ""}${lvl.name}</span>${starsHtml(getLevelStars(profile, i))}`;
+          const tags = `${isChallengeLevelIndex(i) ? `<span class="badge-challenge">×2</span>` : ""}${(i + 1) % 7 === 0 ? `<span class="badge-night">🌙</span>` : ""}`;
+          r.innerHTML = `<span>${i === selLvl ? "▶ " : ""}${lvl.name}${tags}</span>${starsHtml(getLevelStars(profile, i))}`;
           r.onclick = () => {
             selLvl = i;
             this.sfx.play("tool_switch");
@@ -468,7 +683,9 @@ export class ModalUI {
         <div class="pause-list">
           <button id="pResume" class="gbc-btn btn-green">REPRENDRE  [P / ÉCHAP]</button>
           <button id="pRestart" class="gbc-btn btn-light">RECOMMENCER LE NIVEAU  [R]</button>
+          <button id="pDaily" class="gbc-btn btn-green">📅 JARDIN DU JOUR</button>
           <button id="pShop" class="gbc-btn btn-orange">BOUTIQUE D'OUTILS  [B]</button>
+          <button id="pTrophies" class="gbc-btn btn-light">🏆 TROPHÉES</button>
           <button id="pAtlas" class="gbc-btn btn-blue">ATLAS & CHOISIR UN NIVEAU</button>
           <button id="pProfile" class="gbc-btn btn-sub">CHANGER DE PROFIL</button>
         </div>
@@ -476,7 +693,9 @@ export class ModalUI {
       `;
       this.card.querySelector("#pResume").onclick = () => actions.resume();
       this.card.querySelector("#pRestart").onclick = () => actions.restart();
+      this.card.querySelector("#pDaily").onclick = () => actions.daily?.();
       this.card.querySelector("#pShop").onclick = () => actions.shop();
+      this.card.querySelector("#pTrophies").onclick = () => actions.trophies?.();
       this.card.querySelector("#pAtlas").onclick = () => actions.atlas();
       this.card.querySelector("#pProfile").onclick = () => actions.profile();
 
@@ -511,25 +730,60 @@ export class ModalUI {
     this.card.querySelector("#brOk").onclick = () => onNext();
   }
 
-  showWin(report, gain, bestCombo, coins, handlers) {
+  showWin(report, gain, bestCombo, coins, handlers, meta = {}) {
     this._show(true);
     const finMark = report.finitions_ok ? "✓" : "✗";
     const spdMark = report.speed_ok ? "✓" : "✗";
+    const starText = "★".repeat(report.stars) + "☆".repeat(3 - report.stars);
+    const shareMsg = `🌿 PokéTonte — ${meta.levelName || "Jardin"}\n${starText} | ⏱ ${(meta.timeLeft || 0).toFixed(1)}s restants | 🔥 Série x${bestCombo}\nhttps://nbechmann-byte.github.io/poketonte/`;
+    const newTrophies = meta.newTrophies || [];
+    const trophyBanner = newTrophies.length
+      ? `<div style="background:#fff4b8;border:2px solid #d89610;border-radius:5px;padding:6px 8px;text-align:center;font-size:11.5px;font-weight:700;">
+           ${newTrophies.map((t) => `${t.icon} Trophée débloqué : ${t.name} (+${t.rewardCoins} pts)`).join("<br/>")}
+         </div>`
+      : "";
+    const tagLine = meta.isDaily
+      ? `<div style="text-align:center;"><span class="badge-challenge">📅 JARDIN DU JOUR • SÉRIE ${meta.dailyStreak || 1}j</span></div>`
+      : meta.isChallenge
+      ? `<div style="text-align:center;"><span class="badge-challenge">🏆 DÉFI GRAND DOMAINE — PIÈCES ×2</span></div>`
+      : "";
+
     this.card.innerHTML = `
       ${starsHtml(report.stars, true)}
+      ${tagLine}
       <h2 class="modal-title" style="text-align:center;color:#1c8030;">NIVEAU RÉUSSI ! +${gain} PTS</h2>
       <div class="win-check">
         [${finMark}] ${report.finitions_label} &nbsp;|&nbsp; [${spdMark}] Chrono rapide &nbsp;|&nbsp; Série max : x${bestCombo}
       </div>
+      ${trophyBanner}
       <div style="text-align:center;font-size:12px;font-weight:700;color:#9c5c10;">
         Pièces disponibles : ${coins} pts
       </div>
+      <div id="wShareFeedback" style="text-align:center;font-size:11px;font-weight:700;color:#1e7a34;min-height:14px;"></div>
       <div class="btn-row" style="justify-content:center;">
+        <button id="wShare" class="gbc-btn btn-blue">PARTAGER</button>
         <button id="wReplay" class="gbc-btn btn-light">REJOUER [R]</button>
         <button id="wShop" class="gbc-btn btn-orange">BOUTIQUE [B]</button>
-        <button id="wNext" class="gbc-btn btn-green">SUIVANT ▶ [ENTRÉE]</button>
+        <button id="wNext" class="gbc-btn btn-green">${meta.isDaily ? "CAMPAGNE ▶" : "SUIVANT ▶ [ENTRÉE]"}</button>
       </div>
     `;
+    this.card.querySelector("#wShare").onclick = async () => {
+      const fb = this.card.querySelector("#wShareFeedback");
+      try {
+        if (navigator.share) {
+          await navigator.share({ title: "PokéTonte", text: shareMsg });
+          fb.textContent = "Score partagé !";
+        } else if (navigator.clipboard?.writeText) {
+          await navigator.clipboard.writeText(shareMsg);
+          fb.textContent = "Résumé copié dans le presse-papiers !";
+        } else {
+          fb.textContent = shareMsg;
+        }
+        this.sfx.play("battery");
+      } catch {
+        // User cancelled share sheet
+      }
+    };
     this.card.querySelector("#wReplay").onclick = () => handlers.replay();
     this.card.querySelector("#wShop").onclick = () => handlers.shop();
     this.card.querySelector("#wNext").onclick = () => handlers.next();

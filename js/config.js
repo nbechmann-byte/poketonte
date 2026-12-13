@@ -85,6 +85,8 @@ export const PALETTE = {
   fuel_can_dark: "#a01c1c",
   fuel_can_hi: "#f86c5c",
   fuel_cap: "#f8c838",
+  sprinkler_metal: "#98a8b8",
+  sprinkler_spray: "#7cd8ff",
   battery_case: "#f0f8f0",
   battery_bar: "#f8c838",
 
@@ -171,22 +173,25 @@ export const HEAD_STYLES = [
 ];
 
 export const HAT_STYLES = [
-  ["Casquette Rouge", "#d83030", "#f4f8f4", "cap"],
-  ["Trucker US", "#244e9c", "#f4f6f8", "trucker"],
-  ["Bob Redneck", "#f4e070", "#cc302c", "bob"],
-  ["Chapeau Cowboy", "#945c2e", "#d4a85c", "cowboy"],
-  ["Chapeau Fleuri", "#ec70a4", "#f8d440", "sunhat"],
-  ["Bandeau Ninja", "#2c3040", "#e04040", "band"],
-  ["Antenne Tech", "#30a8d8", "#f8c838", "antenna"],
+  ["Casquette Rouge", "#d83030", "#f4f8f4", "cap", null],
+  ["Trucker US", "#244e9c", "#f4f6f8", "trucker", null],
+  ["Bob Redneck", "#f4e070", "#cc302c", "bob", null],
+  ["Chapeau Cowboy", "#945c2e", "#d4a85c", "cowboy", null],
+  ["Chapeau Fleuri", "#ec70a4", "#f8d440", "sunhat", null],
+  ["Bandeau Ninja", "#2c3040", "#e04040", "band", null],
+  ["Antenne Tech", "#30a8d8", "#f8c838", "antenna", null],
+  ["Chapeau de Paille ★", "#ecd278", "#c84030", "straw", "mow_250"],
+  ["Couronne d'Or ★", "#f8d038", "#e84848", "crown", "stars_30"],
 ];
 
 export const BODY_STYLES = [
-  ["Veste Bleue", "#3068c0", "#f4f8f4", "jacket"],
-  ["Marcel Redneck", "#f8f8f2", "#2c9844", "tank_beauf"],
-  ["Carreaux US", "#c43034", "#284076", "plaid"],
-  ["Débardeur Rose", "#e4548e", "#fce0ec", "top_woman"],
-  ["Furtif Noir", "#2c303a", "#707c90", "jacket"],
-  ["Énergie Orange", "#e0702c", "#283038", "jacket"],
+  ["Veste Bleue", "#3068c0", "#f4f8f4", "jacket", null],
+  ["Marcel Redneck", "#f8f8f2", "#2c9844", "tank_beauf", null],
+  ["Carreaux US", "#c43034", "#284076", "plaid", null],
+  ["Débardeur Rose", "#e4548e", "#fce0ec", "top_woman", null],
+  ["Furtif Noir", "#2c303a", "#707c90", "jacket", null],
+  ["Énergie Orange", "#e0702c", "#283038", "jacket", null],
+  ["Tenue Champion ★", "#f8c838", "#203060", "champion", "challenges_3"],
 ];
 
 export const LEGS_STYLES = [
@@ -312,6 +317,13 @@ export const INTRO_TIPS = {
       "Ajoute +12 essence tondeuse quand ton réservoir a baissé (il n'est pas gaspillé s'il est plein).",
     ],
   },
+  I: {
+    title: "NOUVEL ÉLÉMENT : ARROSEUR OSCILLANT",
+    lines: [
+      "L'arroseur pulvérise de l'eau en croix par cycles réguliers.",
+      "Passer dans le jet ne fait pas perdre, mais t'éclabousse et te ralentit brièvement !",
+    ],
+  },
 };
 
 export const ELEMENT_CATALOG = [
@@ -328,6 +340,7 @@ export const ELEMENT_CATALOG = [
   ["S", "Stockage bois", "Dépose le bois transporté à la brouette"],
   ["W", "Poubelle", "Vide le bac tondeuse et le sac de feuilles"],
   ["E", "Bidon d'essence", "Recharge +12 essence tondeuse si besoin"],
+  ["I", "Arroseur oscillant", "Jet d'eau cyclique : ralentit 1,2s si éclaboussé"],
   ["P", "Allée pavée", "Décor : chemin de pavés"],
   ["5", "Allée gravier", "Décor : chemin de gravier fin"],
   ["6", "Pas japonais bois", "Décor : rondins sur pelouse"],
@@ -386,3 +399,108 @@ export const SHOP_UPGRADES = [
 ];
 
 export const SHOP_UPGRADE_MAP = Object.fromEntries(SHOP_UPGRADES.map((u) => [u.id, u]));
+
+export const ACHIEVEMENTS = [
+  {
+    id: "first_win",
+    icon: "🌱",
+    name: "Premier Jardin",
+    desc: "Terminer votre premier niveau.",
+    metric: "levels_won",
+    target: 1,
+    rewardCoins: 100,
+    unlockLabel: null,
+  },
+  {
+    id: "mow_100",
+    icon: "🌿",
+    name: "Tondeur Assidu",
+    desc: "Tondre 100 cases d'herbe au total.",
+    metric: "grass_mowed",
+    target: 100,
+    rewardCoins: 150,
+    unlockLabel: null,
+  },
+  {
+    id: "mow_250",
+    icon: "👒",
+    name: "Roi du Gazon",
+    desc: "Tondre 250 cases d'herbe au total.",
+    metric: "grass_mowed",
+    target: 250,
+    rewardCoins: 300,
+    unlockLabel: "Débloque : Chapeau de Paille",
+  },
+  {
+    id: "combo_15",
+    icon: "🔥",
+    name: "Tonte Turbo",
+    desc: "Réaliser une série de tonte x15.",
+    metric: "best_combo",
+    target: 15,
+    rewardCoins: 250,
+    unlockLabel: null,
+  },
+  {
+    id: "trees_15",
+    icon: "🪓",
+    name: "Bûcheron Rétro",
+    desc: "Couper 15 arbres morts à la tronçonneuse.",
+    metric: "trees_cut",
+    target: 15,
+    rewardCoins: 250,
+    unlockLabel: null,
+  },
+  {
+    id: "perfect_5",
+    icon: "⭐",
+    name: "Perfectionniste",
+    desc: "Obtenir 3★ sur 5 niveaux différents.",
+    metric: "three_star_levels",
+    target: 5,
+    rewardCoins: 300,
+    unlockLabel: null,
+  },
+  {
+    id: "stars_30",
+    icon: "👑",
+    name: "Maître Jardinier",
+    desc: "Cumuler 30★ sur les niveaux.",
+    metric: "total_stars",
+    target: 30,
+    rewardCoins: 500,
+    unlockLabel: "Débloque : Couronne d'Or + Tondeuse Dorée",
+  },
+  {
+    id: "challenges_3",
+    icon: "🏆",
+    name: "Champion des Défis",
+    desc: "Réussir 3 niveaux Défi (10, 20, 30...) ou Jardins du Jour.",
+    metric: "challenges_won",
+    target: 3,
+    rewardCoins: 450,
+    unlockLabel: "Débloque : Tenue Champion",
+  },
+  {
+    id: "no_empty_5",
+    icon: "⛽",
+    name: "As de l'Essence",
+    desc: "Finir 5 niveaux sans jamais tomber en panne d'essence.",
+    metric: "no_empty_fuel_wins",
+    target: 5,
+    rewardCoins: 250,
+    unlockLabel: null,
+  },
+  {
+    id: "daily_1",
+    icon: "📅",
+    name: "Jardinier du Jour",
+    desc: "Terminer un Jardin du Jour.",
+    metric: "daily_wins",
+    target: 1,
+    rewardCoins: 300,
+    unlockLabel: null,
+  },
+];
+
+export const ACHIEVEMENT_MAP = Object.fromEntries(ACHIEVEMENTS.map((a) => [a.id, a]));

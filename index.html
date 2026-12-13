@@ -13,9 +13,18 @@
   <link rel="manifest" href="manifest.json" />
   <link rel="icon" type="image/png" href="icons/icon-192.png" />
   <link rel="apple-touch-icon" href="icons/icon-192.png" />
-  <link rel="stylesheet" href="style.css?v=8" />
+  <link rel="stylesheet" href="style.css?v=10" />
 </head>
 <body>
+  <!-- PWA Update Banner (auto-appears when a new version is ready) -->
+  <div id="updateBanner" class="update-banner hidden" role="status">
+    <span>✨ Nouvelle version de PokéTonte disponible !</span>
+    <button id="btnApplyUpdate" class="gbc-btn btn-green" type="button">METTRE À JOUR</button>
+  </div>
+
+  <!-- Trophy Unlock Toast -->
+  <div id="trophyToast" class="trophy-toast hidden" role="status"></div>
+
   <div id="app" class="app-shell">
     <!-- Top HUD -->
     <header class="gbc-box hud-top">
@@ -93,6 +102,6 @@
     <div id="modalCard" class="gbc-box modal-card"></div>
   </div>
 
-  <script type="module" src="js/main.js?v=8"></script>
+  <script type="module" src="js/main.js?v=9"></script>
 </body>
 </html>
